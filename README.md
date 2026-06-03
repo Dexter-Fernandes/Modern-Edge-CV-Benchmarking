@@ -6,9 +6,9 @@ The project is being designed around one practical question: which detection mod
 
 ## Status
 
-**Planning / Scaffolding**
+**Scaffolding**
 
-This repository is not yet a completed benchmark and does not currently publish benchmark results. The near-term goal is to build a reproducible v1 benchmark for object detection, then expand into additional model families and vision tasks after the detection workflow is reliable.
+This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, and CLI command surface.
 
 No accuracy or latency numbers in this repository should be treated as measured results until they are produced by the benchmark runner and stored in the generated output reports.
 
@@ -63,24 +63,46 @@ Unsupported runtime/device combinations will be reported as skipped rather than 
 
 The project will be designed to run through Docker so the software environment is reproducible across systems. Hardware will still affect performance, so each benchmark run will record system metadata alongside the results.
 
-For local development, v1 will also include a Python virtual environment setup. The virtual environment is for editing, testing, and running the CLI during development; Docker remains the preferred path for reproducible benchmark runs.
+For local development, v1 includes a Python virtual environment setup. The virtual environment is for editing, testing, and running the CLI during development; Docker remains the preferred path for reproducible benchmark runs.
 
-Planned mounted directories:
+Local development setup:
+
+```bash
+make venv
+source .venv/bin/activate
+edgecvbench --help
+```
+
+Scaffold checks:
+
+```bash
+make smoke
+make test
+```
+
+Mounted workspace directories:
 
 - `data/`: datasets such as COCO val2017
-- `models/`: downloaded weights, exported ONNX files, and TensorRT engines
+- `models/`: runtime-created cache for downloaded weights, exported ONNX files, and TensorRT engines; ignored by git
 - `outputs/`: benchmark results, reports, and system metadata
 
-Planned container variants:
+Container variants:
 
 - **CPU image**: OpenVINO CPU and ONNX Runtime CPU
-- **GPU image**: ONNX Runtime CUDA and TensorRT CUDA
+- **GPU image**: ONNX Runtime CUDA scaffold, with TensorRT CUDA support to be pinned during the GPU execution milestone
+
+Docker image builds:
+
+```bash
+make docker-build-cpu
+make docker-build-gpu
+```
 
 NVIDIA GPU benchmarking will require a working host NVIDIA driver, Docker GPU access, and the NVIDIA Container Toolkit. Docker makes the software stack portable, but it does not remove the need for compatible GPU drivers on the host machine.
 
-## Planned CLI Workflow
+## CLI Workflow
 
-The benchmark runner is expected to expose a command-line workflow similar to:
+The scaffold exposes the intended command-line workflow. Dataset download, model export, and real inference execution will be filled in during the relevant milestones.
 
 ```bash
 edgecvbench prepare-data \
@@ -99,7 +121,8 @@ edgecvbench benchmark \
   --config configs/detection_v1.yaml \
   --data-dir /data \
   --models-dir /models \
-  --output-dir /outputs/run-id
+  --output-dir /outputs/run-id \
+  --dry-run
 ```
 
 ```bash
@@ -107,7 +130,7 @@ edgecvbench report \
   --results /outputs/run-id/results.json
 ```
 
-The exact command names and options may evolve during implementation, but the intended workflow is to separate dataset preparation, model preparation, benchmark execution, and report generation.
+The `benchmark --dry-run` path writes the planned matrix and system metadata without running inference. Real benchmark execution will be enabled once the runtime adapters are implemented.
 
 ## Expected Outputs
 
@@ -188,7 +211,7 @@ These are intentionally out of scope for v1 so the first release can focus on a 
 
 Near-term milestones:
 
-- scaffold the benchmark package, local `.venv`, and Docker images
+- validate the benchmark package, local `.venv`, and Docker images
 - complete the `YOLOv8n` ONNX Runtime CPU vertical slice
 - add COCO evaluation and report generation
 - add async execution support
