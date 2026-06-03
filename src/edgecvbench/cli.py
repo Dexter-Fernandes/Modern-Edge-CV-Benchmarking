@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import ConfigError, expand_benchmark_matrix, load_config, summarize_config
+from .data import DatasetError, prepare_dataset
 from .metadata import collect_system_metadata
 
 RESULT_FIELDS = [
@@ -50,6 +51,21 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_data = subparsers.add_parser("prepare-data", help="Prepare or validate benchmark data.")
     prepare_data.add_argument("--dataset", default="coco2017", help="Dataset identifier.")
     prepare_data.add_argument("--data-dir", required=True, help="Mounted dataset cache directory.")
+    prepare_data.add_argument(
+        "--download",
+        action="store_true",
+        help="Download missing dataset archives before validating the layout.",
+    )
+    prepare_data.add_argument(
+        "--force",
+        action="store_true",
+        help="Redownload dataset archives when used with --download.",
+    )
+    prepare_data.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail if the dataset layout is not ready after preparation.",
+    )
     prepare_data.set_defaults(func=cmd_prepare_data)
 
     prepare_models = subparsers.add_parser("prepare-models", help="Prepare model cache metadata.")
@@ -85,18 +101,22 @@ def cmd_inspect_config(args: argparse.Namespace) -> int:
 
 def cmd_prepare_data(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir)
-    data_dir.mkdir(parents=True, exist_ok=True)
-    manifest = {
-        "dataset": args.dataset,
-        "status": "scaffold_only",
-        "message": "Dataset download/validation will be implemented in the data preparation milestone.",
-        "expected_layout": {
-            "images": "coco/val2017",
-            "annotations": "coco/annotations/instances_val2017.json",
-        },
-    }
+    manifest = prepare_dataset(
+        args.dataset,
+        data_dir,
+        download=args.download,
+        force=args.force,
+        strict=args.strict,
+    )
     _write_json(data_dir / "dataset_manifest.json", manifest)
-    print(f"Wrote dataset scaffold manifest: {data_dir / 'dataset_manifest.json'}")
+    print(f"Dataset status: {manifest['status']}")
+    if manifest["missing"]:
+        print("Missing or incomplete:")
+        for item in manifest["missing"]:
+            print(f"- {item}")
+    for warning in manifest["warnings"]:
+        print(f"Warning: {warning}")
+    print(f"Wrote dataset manifest: {data_dir / 'dataset_manifest.json'}")
     return 0
 
 
@@ -203,8 +223,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return args.func(args)
-    except ConfigError as exc:
-        print(f"Config error: {exc}", file=sys.stderr)
+    except (ConfigError, DatasetError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         return 2
 
 
