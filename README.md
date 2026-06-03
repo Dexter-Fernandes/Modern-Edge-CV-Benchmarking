@@ -130,7 +130,7 @@ edgecvbench report \
   --results /outputs/run-id/results.json
 ```
 
-The `benchmark --dry-run` path writes the planned matrix and system metadata without running inference. Real benchmark execution will be enabled once the runtime adapters are implemented.
+The `benchmark --dry-run` path writes `results.json` and `system.json` without running inference. The `report` command turns `results.json` into `results.csv` and `report.md`. Real benchmark execution will be enabled once the runtime adapters are implemented.
 
 ## Expected Outputs
 

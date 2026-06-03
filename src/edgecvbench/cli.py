@@ -4,11 +4,34 @@ import argparse
 import csv
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .config import ConfigError, expand_benchmark_matrix, load_config, summarize_config
 from .metadata import collect_system_metadata
+
+RESULT_FIELDS = [
+    "model",
+    "runtime",
+    "device",
+    "mode",
+    "concurrency",
+    "artifact",
+    "status",
+    "reason",
+    "AP",
+    "AP50",
+    "AP75",
+    "APs",
+    "APm",
+    "APl",
+    "latency_mean_ms",
+    "latency_median_ms",
+    "latency_p95_ms",
+    "latency_p99_ms",
+    "throughput_fps",
+]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -42,7 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument(
         "--dry-run",
         action="store_true",
-        help="Write the planned matrix and system metadata without running inference.",
+        help="Write results.json and system.json without running inference.",
     )
     benchmark.set_defaults(func=cmd_benchmark)
 
@@ -111,10 +134,10 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
         )
         return 2
 
-    matrix = expand_benchmark_matrix(config)
-    _write_json(output_dir / "benchmark_plan.json", {"matrix": matrix})
+    results = _build_dry_run_results(config, args)
+    _write_json(output_dir / "results.json", results)
     _write_json(output_dir / "system.json", collect_system_metadata())
-    print(f"Wrote dry-run benchmark plan: {output_dir / 'benchmark_plan.json'}")
+    print(f"Wrote dry-run results: {output_dir / 'results.json'}")
     print(f"Wrote system metadata: {output_dir / 'system.json'}")
     return 0
 
@@ -136,9 +159,32 @@ def cmd_report(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir) if args.output_dir else results_path.parent
     output_dir.mkdir(parents=True, exist_ok=True)
     _write_csv(output_dir / "results.csv", rows)
-    _write_markdown(output_dir / "report.md", rows)
+    _write_markdown(output_dir / "report.md", results, rows)
     print(f"Wrote report artifacts to: {output_dir}")
     return 0
+
+
+def _build_dry_run_results(config: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    rows = [_with_empty_metrics(row) for row in expand_benchmark_matrix(config)]
+    return {
+        "schema_version": 1,
+        "run": {
+            "kind": "dry_run",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "config": str(args.config),
+            "data_dir": str(args.data_dir),
+            "models_dir": str(args.models_dir),
+            "note": "No inference was executed and no accuracy or latency metrics were measured.",
+        },
+        "summary": summarize_config(config),
+        "results": rows,
+    }
+
+
+def _with_empty_metrics(row: dict[str, Any]) -> dict[str, Any]:
+    result_row = {field: "" for field in RESULT_FIELDS}
+    result_row.update(row)
+    return result_row
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -174,16 +220,40 @@ def _write_json(path: Path, payload: Any) -> None:
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
-    fieldnames = sorted({key for row in rows for key in row})
+    extra_fields = sorted({key for row in rows for key in row if key not in RESULT_FIELDS})
+    fieldnames = RESULT_FIELDS + extra_fields
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
 
 
-def _write_markdown(path: Path, rows: list[dict[str, Any]]) -> None:
+def _write_markdown(path: Path, results: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    summary = results.get("summary", {})
+    run = results.get("run", {})
     with path.open("w", encoding="utf-8") as handle:
         handle.write("# Edge CV Benchmark Report\n\n")
         handle.write("This report was generated from benchmark results JSON.\n\n")
-        handle.write(f"Rows: {len(rows)}\n")
-
+        if run.get("kind") == "dry_run":
+            handle.write("> Dry run only: no inference, accuracy, or latency metrics were measured.\n\n")
+        handle.write("## Summary\n\n")
+        handle.write(f"- Models: {summary.get('model_count', 'unknown')}\n")
+        handle.write(f"- Runtimes: {summary.get('runtime_count', 'unknown')}\n")
+        handle.write(f"- Matrix rows: {summary.get('matrix_rows', len(rows))}\n")
+        handle.write(f"- Planned rows: {summary.get('planned_rows', 'unknown')}\n")
+        handle.write(f"- Skipped rows: {summary.get('skipped_rows', 'unknown')}\n\n")
+        handle.write("## Matrix\n\n")
+        handle.write("| Model | Runtime | Device | Mode | Concurrency | Status | Reason |\n")
+        handle.write("| --- | --- | --- | --- | ---: | --- | --- |\n")
+        for row in rows:
+            handle.write(
+                "| {model} | {runtime} | {device} | {mode} | {concurrency} | {status} | {reason} |\n".format(
+                    model=row.get("model", ""),
+                    runtime=row.get("runtime", ""),
+                    device=row.get("device", ""),
+                    mode=row.get("mode", ""),
+                    concurrency=row.get("concurrency", ""),
+                    status=row.get("status", ""),
+                    reason=row.get("reason", ""),
+                )
+            )
