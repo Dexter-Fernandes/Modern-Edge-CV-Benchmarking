@@ -8,7 +8,7 @@ The project is being designed around one practical question: which detection mod
 
 **Scaffolding**
 
-This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, CLI command surface, and COCO val2017 data validation/download support.
+This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, CLI command surface, COCO val2017 data validation/download support, and model cache validation with opt-in weight download/export hooks.
 
 No accuracy or latency numbers in this repository should be treated as measured results until they are produced by the benchmark runner and stored in the generated output reports.
 
@@ -102,7 +102,7 @@ NVIDIA GPU benchmarking will require a working host NVIDIA driver, Docker GPU ac
 
 ## CLI Workflow
 
-The scaffold exposes the intended command-line workflow. COCO val2017 layout validation is implemented; model export and real inference execution will be filled in during the relevant milestones.
+The scaffold exposes the intended command-line workflow. COCO val2017 layout validation and model cache validation are implemented; real inference execution will be filled in during the relevant milestones.
 
 ```bash
 edgecvbench prepare-data \
@@ -126,6 +126,26 @@ edgecvbench prepare-models \
   --config configs/detection_v1.yaml \
   --models-dir /models
 ```
+
+The default `prepare-models` command validates the mounted model cache and writes `model_manifest.json`. To download source weights, opt in explicitly:
+
+```bash
+edgecvbench prepare-models \
+  --config configs/detection_v1.yaml \
+  --models-dir /models \
+  --download
+```
+
+To export deployment artifacts after weights are present, request the target format:
+
+```bash
+edgecvbench prepare-models \
+  --config configs/detection_v1.yaml \
+  --models-dir /models \
+  --export onnx
+```
+
+Supported export requests are `onnx`, `openvino`, `tensorrt`, or `all`. To make missing weights or artifacts a failing check, add `--strict`.
 
 ```bash
 edgecvbench benchmark \
@@ -169,7 +189,7 @@ The v1 build should progress in small, testable slices:
 2. **Benchmark config**: define the detection v1 matrix for models, runtimes, devices, image size, batch size, and async concurrency.
 3. **Docker baseline**: build CPU and GPU container targets that run with mounted data, model, and output caches.
 4. **Data preparation**: validate the COCO val2017 layout and optionally download missing archives.
-5. **Model preparation**: download source weights and export deployment artifacts where supported.
+5. **Model preparation**: validate the model cache and optionally download weights or export deployment artifacts.
 6. **First vertical slice**: complete one end-to-end path with `YOLOv8n`, ONNX export, ONNX Runtime CPU, sync inference, a small COCO sample, and JSON output.
 7. **Runtime adapters**: add common interfaces for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA.
 8. **Sync vs async runner**: implement blocking single-request timing and multi-request async/concurrency timing.
@@ -222,7 +242,7 @@ These are intentionally out of scope for v1 so the first release can focus on a 
 
 Near-term milestones:
 
-- validate the benchmark package, local `.venv`, Docker images, and COCO data preparation
+- validate the benchmark package, local `.venv`, Docker images, COCO data preparation, and model cache preparation
 - complete the `YOLOv8n` ONNX Runtime CPU vertical slice
 - add COCO evaluation and report generation
 - add async execution support

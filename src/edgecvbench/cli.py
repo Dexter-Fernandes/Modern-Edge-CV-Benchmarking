@@ -11,6 +11,7 @@ from typing import Any
 from .config import ConfigError, expand_benchmark_matrix, load_config, summarize_config
 from .data import DatasetError, prepare_dataset
 from .metadata import collect_system_metadata
+from .models import EXPORT_FORMATS, ModelError, prepare_models
 
 RESULT_FIELDS = [
     "model",
@@ -71,6 +72,27 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_models = subparsers.add_parser("prepare-models", help="Prepare model cache metadata.")
     prepare_models.add_argument("--config", required=True, help="Path to benchmark YAML config.")
     prepare_models.add_argument("--models-dir", required=True, help="Mounted model cache directory.")
+    prepare_models.add_argument(
+        "--download",
+        action="store_true",
+        help="Download missing source weights before validating the model cache.",
+    )
+    prepare_models.add_argument(
+        "--export",
+        nargs="+",
+        choices=[*EXPORT_FORMATS, "all"],
+        help="Export model artifacts for the requested format(s).",
+    )
+    prepare_models.add_argument(
+        "--force",
+        action="store_true",
+        help="Redownload weights or overwrite exported artifacts.",
+    )
+    prepare_models.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail if weights or configured export artifacts are missing.",
+    )
     prepare_models.set_defaults(func=cmd_prepare_models)
 
     benchmark = subparsers.add_parser("benchmark", help="Run or dry-run a benchmark matrix.")
@@ -123,22 +145,21 @@ def cmd_prepare_data(args: argparse.Namespace) -> int:
 def cmd_prepare_models(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     models_dir = Path(args.models_dir)
-    models_dir.mkdir(parents=True, exist_ok=True)
-    manifest = {
-        "status": "scaffold_only",
-        "message": "Model download/export will be implemented in the model preparation milestone.",
-        "models": [
-            {
-                "id": model["id"],
-                "display_name": model["display_name"],
-                "weights": model["weights"],
-                "exports": model["exports"],
-            }
-            for model in config["models"]
-        ],
-    }
+    manifest = prepare_models(
+        config,
+        models_dir,
+        download=args.download,
+        export_formats=args.export,
+        force=args.force,
+        strict=args.strict,
+    )
     _write_json(models_dir / "model_manifest.json", manifest)
-    print(f"Wrote model scaffold manifest: {models_dir / 'model_manifest.json'}")
+    print(f"Model cache status: {manifest['status']}")
+    if manifest["missing"]:
+        print("Missing weights or artifacts:")
+        for item in manifest["missing"]:
+            print(f"- {item}")
+    print(f"Wrote model manifest: {models_dir / 'model_manifest.json'}")
     return 0
 
 
@@ -223,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return args.func(args)
-    except (ConfigError, DatasetError) as exc:
+    except (ConfigError, DatasetError, ModelError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 

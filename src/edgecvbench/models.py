@@ -1,0 +1,262 @@
+from __future__ import annotations
+
+import os
+import shutil
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterable
+
+
+class ModelError(ValueError):
+    """Raised when model cache preparation cannot complete."""
+
+
+EXPORT_FORMATS = ("onnx", "openvino", "tensorrt")
+ULTRALYTICS_EXPORT_FORMATS = {
+    "onnx": "onnx",
+    "openvino": "openvino",
+    "tensorrt": "engine",
+}
+
+
+def prepare_models(
+    config: dict[str, Any],
+    models_dir: str | Path,
+    *,
+    download: bool = False,
+    export_formats: Iterable[str] | None = None,
+    force: bool = False,
+    strict: bool = False,
+) -> dict[str, Any]:
+    root = Path(models_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "weights").mkdir(parents=True, exist_ok=True)
+    (root / "artifacts").mkdir(parents=True, exist_ok=True)
+
+    requested_exports = normalize_export_formats(export_formats)
+    events = []
+
+    for model in config["models"]:
+        if download:
+            events.append(_download_model_weights(model, root, force=force))
+        if requested_exports:
+            events.extend(_export_model_artifacts(model, root, requested_exports, config, force=force))
+
+    manifest = _validate_model_cache(config, root)
+    manifest["download"] = {"enabled": download, "force": force}
+    manifest["export"] = {"formats": requested_exports, "force": force}
+    manifest["events"] = events
+
+    if strict and manifest["status"] != "ready":
+        raise ModelError("Model cache is not ready. Missing: " + ", ".join(manifest["missing"]))
+
+    return manifest
+
+
+def normalize_export_formats(formats: Iterable[str] | None) -> list[str]:
+    if not formats:
+        return []
+
+    normalized = []
+    for item in formats:
+        if item == "all":
+            normalized.extend(EXPORT_FORMATS)
+            continue
+        if item not in EXPORT_FORMATS:
+            raise ModelError(f"Unsupported export format '{item}'. Supported formats: {EXPORT_FORMATS}")
+        normalized.append(item)
+
+    return list(dict.fromkeys(normalized))
+
+
+def expected_weight_path(models_dir: str | Path, model: dict[str, Any]) -> Path:
+    return Path(models_dir) / "weights" / model["weights"]
+
+
+def expected_artifact_path(models_dir: str | Path, model: dict[str, Any], export_format: str) -> Path:
+    model_dir = Path(models_dir) / "artifacts" / model["id"]
+    if export_format == "openvino":
+        return model_dir / "openvino"
+    if export_format == "onnx":
+        return model_dir / f"{model['id']}.onnx"
+    if export_format == "tensorrt":
+        return model_dir / f"{model['id']}.engine"
+    raise ModelError(f"Unsupported export format '{export_format}'.")
+
+
+def _validate_model_cache(config: dict[str, Any], root: Path) -> dict[str, Any]:
+    model_entries = []
+    missing = []
+
+    for model in config["models"]:
+        weight_path = expected_weight_path(root, model)
+        model_missing = []
+        weight_exists = weight_path.exists()
+        if not weight_exists:
+            model_missing.append(str(weight_path.relative_to(root)))
+
+        export_entries = {}
+        for export_format in model["exports"]:
+            artifact_path = expected_artifact_path(root, model, export_format)
+            artifact_exists = artifact_path.exists()
+            artifact_type = "directory" if export_format == "openvino" else "file"
+            export_entries[export_format] = {
+                "path": str(artifact_path.relative_to(root)),
+                "exists": artifact_exists,
+                "type": artifact_type,
+            }
+            if not artifact_exists:
+                model_missing.append(str(artifact_path.relative_to(root)))
+
+        missing.extend(f"{model['id']}:{item}" for item in model_missing)
+        model_entries.append(
+            {
+                "id": model["id"],
+                "display_name": model["display_name"],
+                "source": model.get("source", "unknown"),
+                "weights": {
+                    "path": str(weight_path.relative_to(root)),
+                    "exists": weight_exists,
+                    "bytes": weight_path.stat().st_size if weight_exists else 0,
+                },
+                "exports": export_entries,
+                "status": "ready" if not model_missing else "missing",
+                "missing": model_missing,
+            }
+        )
+
+    return {
+        "status": "ready" if not missing else "missing",
+        "models_dir": str(root),
+        "models": model_entries,
+        "missing": missing,
+    }
+
+
+def _download_model_weights(model: dict[str, Any], root: Path, *, force: bool) -> dict[str, Any]:
+    weight_path = expected_weight_path(root, model)
+    event = {
+        "model": model["id"],
+        "action": "download_weights",
+        "path": str(weight_path.relative_to(root)),
+    }
+
+    if weight_path.exists() and not force:
+        event["status"] = "cached"
+        return event
+
+    loader = _load_ultralytics_class(model)
+    with _working_directory(weight_path.parent):
+        loaded = loader(model["weights"])
+
+    if not weight_path.exists():
+        candidate_raw = getattr(loaded, "ckpt_path", "")
+        candidate = Path(candidate_raw) if candidate_raw else None
+        if candidate is not None and candidate.is_file():
+            shutil.copy2(candidate, weight_path)
+
+    if not weight_path.exists():
+        raise ModelError(f"Ultralytics did not create expected weights file: {weight_path}")
+
+    event["status"] = "downloaded"
+    return event
+
+
+def _export_model_artifacts(
+    model: dict[str, Any],
+    root: Path,
+    requested_exports: list[str],
+    config: dict[str, Any],
+    *,
+    force: bool,
+) -> list[dict[str, Any]]:
+    events = []
+    weight_path = expected_weight_path(root, model)
+    if not weight_path.exists():
+        raise ModelError(
+            f"Cannot export {model['id']} because source weights are missing: "
+            f"{weight_path.relative_to(root)}"
+        )
+
+    unsupported = [fmt for fmt in requested_exports if fmt not in model["exports"]]
+    if unsupported:
+        raise ModelError(f"Model {model['id']} does not support exports: {', '.join(unsupported)}")
+
+    loader = _load_ultralytics_class(model)
+    image_size = config["execution"]["image_size"]
+    batch_size = config["execution"]["batch_size"]
+    loaded = loader(str(weight_path))
+
+    for export_format in requested_exports:
+        destination = expected_artifact_path(root, model, export_format)
+        event = {
+            "model": model["id"],
+            "action": "export",
+            "format": export_format,
+            "path": str(destination.relative_to(root)),
+        }
+
+        if destination.exists() and not force:
+            event["status"] = "cached"
+            events.append(event)
+            continue
+
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        exported = loaded.export(
+            format=ULTRALYTICS_EXPORT_FORMATS[export_format],
+            imgsz=image_size,
+            batch=batch_size,
+        )
+        _materialize_export(Path(exported), destination, force=force)
+        event["status"] = "exported"
+        events.append(event)
+
+    return events
+
+
+def _load_ultralytics_class(model: dict[str, Any]) -> Any:
+    if model.get("source") != "ultralytics":
+        raise ModelError(f"Unsupported model source for {model['id']}: {model.get('source')}")
+
+    try:
+        from ultralytics import RTDETR, YOLO
+    except ImportError as exc:
+        raise ModelError(
+            "Ultralytics is required for model download/export. "
+            'Install the vision extras with: pip install -e ".[vision]"'
+        ) from exc
+
+    if model["weights"].startswith("rtdetr"):
+        return RTDETR
+    return YOLO
+
+
+def _materialize_export(exported_path: Path, destination: Path, *, force: bool) -> None:
+    if not exported_path.exists():
+        raise ModelError(f"Export did not create an artifact: {exported_path}")
+
+    if exported_path.resolve() == destination.resolve():
+        return
+
+    if destination.exists() and force:
+        if destination.is_dir():
+            shutil.rmtree(destination)
+        else:
+            destination.unlink()
+
+    if exported_path.is_dir():
+        shutil.copytree(exported_path, destination, dirs_exist_ok=force)
+    else:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(exported_path, destination)
+
+
+@contextmanager
+def _working_directory(path: Path) -> Any:
+    previous = Path.cwd()
+    path.mkdir(parents=True, exist_ok=True)
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
