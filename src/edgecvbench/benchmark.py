@@ -1,17 +1,19 @@
 from __future__ import annotations
 
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 import json
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean, median
+from threading import Lock
 from typing import Any, Callable
 
 from .config import summarize_config
 from .detection import load_coco_image_records, postprocess_yolo_output, preprocess_image
 from .models import expected_artifact_path
-from .runtimes import OnnxRuntimeCpuAdapter, RuntimeAdapterError
+from .runtimes import OnnxRuntimeCpuAdapter, OpenVINOCPUAdapter, RuntimeAdapterError
 
 
 class BenchmarkError(ValueError):
@@ -24,6 +26,36 @@ class BenchmarkSelection:
     runtime: str
     device: str
     mode: str
+    concurrency: int = 1
+
+
+@dataclass(frozen=True)
+class DetectionRequestResult:
+    image_id: int
+    detections: list[dict[str, Any]]
+    preprocess_ms: float
+    inference_ms: float
+    postprocess_ms: float
+    total_ms: float
+
+
+@dataclass
+class AsyncRequestState:
+    record: Any
+    info: Any
+    preprocess_ms: float
+    inference_started_at: float
+    request_started_at: float
+
+
+@dataclass(frozen=True)
+class RuntimePlan:
+    runtime: str
+    display_name: str
+    artifact: str
+    adapter_factory: Callable[[Path], Any]
+    modes: set[str]
+    async_strategy: str = "threaded"
 
 
 def run_benchmark(
@@ -44,19 +76,33 @@ def run_benchmark(
         raise BenchmarkError("--warmup-iterations cannot be negative.")
     if measurement_iterations is not None and measurement_iterations < 1:
         raise BenchmarkError("--measurement-iterations must be at least 1.")
+    if selection.concurrency < 1:
+        raise BenchmarkError("--concurrency must be at least 1.")
+    if selection.mode == "sync" and selection.concurrency != 1:
+        raise BenchmarkError("Sync mode requires --concurrency 1.")
 
-    if selection != BenchmarkSelection("yolov8n", "onnxruntime", "cpu", "sync"):
+    runtime_plan = _runtime_plan(selection)
+    if selection.model != "yolov8n" or selection.device != "cpu" or runtime_plan is None:
         raise BenchmarkError(
-            "Only the first vertical slice is implemented: "
-            "--model yolov8n --runtime onnxruntime --device cpu --mode sync"
+            "Implemented benchmark paths: "
+            "--model yolov8n --runtime onnxruntime --device cpu --mode sync, "
+            "--model yolov8n --runtime onnxruntime --device cpu --mode async, "
+            "--model yolov8n --runtime openvino --device cpu --mode sync, "
+            "or --model yolov8n --runtime openvino --device cpu --mode async"
         )
+    if selection.mode not in runtime_plan.modes:
+        supported_modes = ", ".join(sorted(runtime_plan.modes))
+        raise BenchmarkError(f"Runtime {selection.runtime} currently supports modes: {supported_modes}")
 
     try:
-        return _run_yolov8n_onnxruntime_cpu_sync(
+        return _run_yolov8n_cpu_detection(
             config,
             data_dir=Path(data_dir),
             models_dir=Path(models_dir),
             output_dir=Path(output_dir),
+            runtime_plan=runtime_plan,
+            mode=selection.mode,
+            concurrency=selection.concurrency,
             max_images=max_images,
             warmup_iterations=warmup_iterations,
             measurement_iterations=measurement_iterations,
@@ -66,23 +112,26 @@ def run_benchmark(
         raise BenchmarkError(str(exc)) from exc
 
 
-def _run_yolov8n_onnxruntime_cpu_sync(
+def _run_yolov8n_cpu_detection(
     config: dict[str, Any],
     *,
     data_dir: Path,
     models_dir: Path,
     output_dir: Path,
+    runtime_plan: RuntimePlan,
+    mode: str,
+    concurrency: int,
     max_images: int,
     warmup_iterations: int | None,
     measurement_iterations: int | None,
     session_factory: Callable[[Path], Any] | None,
 ) -> dict[str, Any]:
     model_config = _model_config(config, "yolov8n")
-    artifact_path = expected_artifact_path(models_dir, model_config, "onnx")
+    artifact_path = expected_artifact_path(models_dir, model_config, runtime_plan.artifact)
     if not artifact_path.exists():
         raise BenchmarkError(
-            f"Missing YOLOv8n ONNX artifact: {artifact_path}. "
-            "Run prepare-models with --download --export onnx first."
+            f"Missing YOLOv8n {runtime_plan.artifact} artifact: {artifact_path}. "
+            f"Run prepare-models with --download --export {runtime_plan.artifact} first."
         )
 
     input_size = int(config["execution"]["image_size"])
@@ -98,10 +147,13 @@ def _run_yolov8n_onnxruntime_cpu_sync(
     max_detections = int(postprocess_config.get("max_detections", 300))
 
     records = load_coco_image_records(data_dir, max_images=max_images)
-    adapter = session_factory(artifact_path) if session_factory else OnnxRuntimeCpuAdapter(artifact_path)
+    adapter = (
+        session_factory(artifact_path)
+        if session_factory
+        else runtime_plan.adapter_factory(artifact_path)
+    )
 
     prepared = []
-    predictions = []
     for record in records:
         tensor, info = preprocess_image(record.path, input_size)
         prepared.append((record, tensor, info))
@@ -110,41 +162,48 @@ def _run_yolov8n_onnxruntime_cpu_sync(
         _, tensor, _ = prepared[index % len(prepared)]
         adapter.infer(tensor)
 
-    preprocess_times = []
-    inference_times = []
-    postprocess_times = []
-    total_times = []
-
-    for index in range(measurements):
-        record = records[index % len(records)]
-
-        start_total = time.perf_counter()
-        start = time.perf_counter()
-        tensor, info = preprocess_image(record.path, input_size)
-        preprocess_ms = _elapsed_ms(start)
-
-        start = time.perf_counter()
-        outputs = adapter.infer(tensor)
-        inference_ms = _elapsed_ms(start)
-
-        start = time.perf_counter()
-        detections = postprocess_yolo_output(
-            outputs,
-            info,
+    if mode == "sync":
+        request_results, wall_time_ms = _run_sync_measurements(
+            records,
+            adapter=adapter,
+            input_size=input_size,
+            measurements=measurements,
             confidence_threshold=confidence_threshold,
             iou_threshold=iou_threshold,
             max_detections=max_detections,
         )
-        postprocess_ms = _elapsed_ms(start)
-        total_ms = _elapsed_ms(start_total)
+    elif runtime_plan.async_strategy == "native":
+        request_results, wall_time_ms = _run_native_async_measurements(
+            records,
+            adapter=adapter,
+            input_size=input_size,
+            measurements=measurements,
+            concurrency=concurrency,
+            confidence_threshold=confidence_threshold,
+            iou_threshold=iou_threshold,
+            max_detections=max_detections,
+        )
+    else:
+        request_results, wall_time_ms = _run_async_measurements(
+            records,
+            adapter=adapter,
+            input_size=input_size,
+            measurements=measurements,
+            concurrency=concurrency,
+            confidence_threshold=confidence_threshold,
+            iou_threshold=iou_threshold,
+            max_detections=max_detections,
+        )
 
-        preprocess_times.append(preprocess_ms)
-        inference_times.append(inference_ms)
-        postprocess_times.append(postprocess_ms)
-        total_times.append(total_ms)
+    preprocess_times = [result.preprocess_ms for result in request_results]
+    inference_times = [result.inference_ms for result in request_results]
+    postprocess_times = [result.postprocess_ms for result in request_results]
+    total_times = [result.total_ms for result in request_results]
 
-        for detection in detections:
-            predictions.append({"image_id": record.image_id, **detection})
+    predictions = []
+    for result in request_results:
+        for detection in result.detections:
+            predictions.append({"image_id": result.image_id, **detection})
 
     predictions_path = output_dir / "predictions.coco.json"
     predictions_path.parent.mkdir(parents=True, exist_ok=True)
@@ -154,11 +213,11 @@ def _run_yolov8n_onnxruntime_cpu_sync(
 
     row = {
         "model": "yolov8n",
-        "runtime": "onnxruntime",
+        "runtime": runtime_plan.runtime,
         "device": "cpu",
-        "mode": "sync",
-        "concurrency": 1,
-        "artifact": "onnx",
+        "mode": mode,
+        "concurrency": concurrency,
+        "artifact": runtime_plan.artifact,
         "status": "completed",
         "reason": "",
         "AP": "",
@@ -171,7 +230,7 @@ def _run_yolov8n_onnxruntime_cpu_sync(
         "latency_median_ms": _round(median(total_times)),
         "latency_p95_ms": _round(_percentile(total_times, 95)),
         "latency_p99_ms": _round(_percentile(total_times, 99)),
-        "throughput_fps": _round(1000.0 / mean(total_times)) if total_times else "",
+        "throughput_fps": _round((measurements * 1000.0) / wall_time_ms) if wall_time_ms > 0 else "",
         "preprocess_mean_ms": _round(mean(preprocess_times)),
         "inference_mean_ms": _round(mean(inference_times)),
         "postprocess_mean_ms": _round(mean(postprocess_times)),
@@ -188,11 +247,223 @@ def _run_yolov8n_onnxruntime_cpu_sync(
         "run": {
             "kind": "benchmark",
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "note": "First vertical slice: YOLOv8n ONNX Runtime CPU sync inference.",
+            "note": (
+                f"YOLOv8n {runtime_plan.display_name} CPU {mode} inference"
+                f" at concurrency {concurrency}."
+            ),
         },
         "summary": summary,
         "results": [row],
     }
+
+
+def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
+    if selection.runtime == "onnxruntime":
+        return RuntimePlan(
+            runtime="onnxruntime",
+            display_name="ONNX Runtime",
+            artifact="onnx",
+            adapter_factory=OnnxRuntimeCpuAdapter,
+            modes={"sync", "async"},
+            async_strategy="threaded",
+        )
+    if selection.runtime == "openvino":
+        return RuntimePlan(
+            runtime="openvino",
+            display_name="OpenVINO",
+            artifact="openvino",
+            adapter_factory=OpenVINOCPUAdapter,
+            modes={"sync", "async"},
+            async_strategy="native",
+        )
+    return None
+
+
+def _run_sync_measurements(
+    records: list[Any],
+    *,
+    adapter: Any,
+    input_size: int,
+    measurements: int,
+    confidence_threshold: float,
+    iou_threshold: float,
+    max_detections: int,
+) -> tuple[list[DetectionRequestResult], float]:
+    request_results = []
+    start_wall = time.perf_counter()
+    for index in range(measurements):
+        request_results.append(
+            _run_detection_request(
+                records[index % len(records)],
+                adapter=adapter,
+                input_size=input_size,
+                confidence_threshold=confidence_threshold,
+                iou_threshold=iou_threshold,
+                max_detections=max_detections,
+            )
+        )
+    return request_results, _elapsed_ms(start_wall)
+
+
+def _run_async_measurements(
+    records: list[Any],
+    *,
+    adapter: Any,
+    input_size: int,
+    measurements: int,
+    concurrency: int,
+    confidence_threshold: float,
+    iou_threshold: float,
+    max_detections: int,
+) -> tuple[list[DetectionRequestResult], float]:
+    request_results = []
+    next_index = 0
+    pending: set[Future[DetectionRequestResult]] = set()
+
+    def submit_next(executor: ThreadPoolExecutor) -> None:
+        nonlocal next_index
+        record = records[next_index % len(records)]
+        pending.add(
+            executor.submit(
+                _run_detection_request,
+                record,
+                adapter=adapter,
+                input_size=input_size,
+                confidence_threshold=confidence_threshold,
+                iou_threshold=iou_threshold,
+                max_detections=max_detections,
+            )
+        )
+        next_index += 1
+
+    start_wall = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=concurrency) as executor:
+        while next_index < measurements and len(pending) < concurrency:
+            submit_next(executor)
+
+        while pending:
+            completed, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in completed:
+                request_results.append(future.result())
+
+            while next_index < measurements and len(pending) < concurrency:
+                submit_next(executor)
+
+    return request_results, _elapsed_ms(start_wall)
+
+
+def _run_native_async_measurements(
+    records: list[Any],
+    *,
+    adapter: Any,
+    input_size: int,
+    measurements: int,
+    concurrency: int,
+    confidence_threshold: float,
+    iou_threshold: float,
+    max_detections: int,
+) -> tuple[list[DetectionRequestResult], float]:
+    request_results = []
+    callback_errors = []
+    lock = Lock()
+
+    def make_requests() -> Any:
+        for index in range(measurements):
+            record = records[index % len(records)]
+            request_started_at = time.perf_counter()
+
+            start = time.perf_counter()
+            tensor, info = preprocess_image(record.path, input_size)
+            preprocess_ms = _elapsed_ms(start)
+
+            state = AsyncRequestState(
+                record=record,
+                info=info,
+                preprocess_ms=preprocess_ms,
+                inference_started_at=time.perf_counter(),
+                request_started_at=request_started_at,
+            )
+            yield tensor, state
+
+    def handle_complete(state: AsyncRequestState, outputs: list[Any]) -> None:
+        try:
+            inference_ms = _elapsed_ms(state.inference_started_at)
+
+            start = time.perf_counter()
+            detections = postprocess_yolo_output(
+                outputs,
+                state.info,
+                confidence_threshold=confidence_threshold,
+                iou_threshold=iou_threshold,
+                max_detections=max_detections,
+            )
+            postprocess_ms = _elapsed_ms(start)
+            total_ms = _elapsed_ms(state.request_started_at)
+
+            result = DetectionRequestResult(
+                image_id=state.record.image_id,
+                detections=detections,
+                preprocess_ms=state.preprocess_ms,
+                inference_ms=inference_ms,
+                postprocess_ms=postprocess_ms,
+                total_ms=total_ms,
+            )
+            with lock:
+                request_results.append(result)
+        except Exception as exc:  # pragma: no cover - defensive callback boundary
+            with lock:
+                callback_errors.append(exc)
+
+    start_wall = time.perf_counter()
+    adapter.infer_async(make_requests(), jobs=concurrency, callback=handle_complete)
+    wall_time_ms = _elapsed_ms(start_wall)
+
+    if callback_errors:
+        raise BenchmarkError(f"Async inference callback failed: {callback_errors[0]}")
+    if len(request_results) != measurements:
+        raise BenchmarkError(
+            f"Async inference completed {len(request_results)} of {measurements} requests."
+        )
+    return request_results, wall_time_ms
+
+
+def _run_detection_request(
+    record: Any,
+    *,
+    adapter: Any,
+    input_size: int,
+    confidence_threshold: float,
+    iou_threshold: float,
+    max_detections: int,
+) -> DetectionRequestResult:
+    start_total = time.perf_counter()
+    start = time.perf_counter()
+    tensor, info = preprocess_image(record.path, input_size)
+    preprocess_ms = _elapsed_ms(start)
+
+    start = time.perf_counter()
+    outputs = adapter.infer(tensor)
+    inference_ms = _elapsed_ms(start)
+
+    start = time.perf_counter()
+    detections = postprocess_yolo_output(
+        outputs,
+        info,
+        confidence_threshold=confidence_threshold,
+        iou_threshold=iou_threshold,
+        max_detections=max_detections,
+    )
+    postprocess_ms = _elapsed_ms(start)
+    total_ms = _elapsed_ms(start_total)
+
+    return DetectionRequestResult(
+        image_id=record.image_id,
+        detections=detections,
+        preprocess_ms=preprocess_ms,
+        inference_ms=inference_ms,
+        postprocess_ms=postprocess_ms,
+        total_ms=total_ms,
+    )
 
 
 def _model_config(config: dict[str, Any], model_id: str) -> dict[str, Any]:

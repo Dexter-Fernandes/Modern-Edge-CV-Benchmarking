@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable
 
 
 class RuntimeAdapterError(ValueError):
@@ -28,3 +28,65 @@ class OnnxRuntimeCpuAdapter:
     def infer(self, input_tensor: Any) -> list[Any]:
         return self.session.run(None, {self.input_name: input_tensor})
 
+
+class OpenVINOCPUAdapter:
+    def __init__(self, model_path: str | Path) -> None:
+        try:
+            import openvino as ov
+        except ImportError as exc:
+            raise RuntimeAdapterError(
+                "OpenVINO is required for the OpenVINO CPU path. "
+                'Install the CPU extras with: pip install -e ".[cpu,vision]"'
+            ) from exc
+
+        self.model_path = Path(model_path)
+        xml_path = _openvino_xml_path(self.model_path)
+
+        core = ov.Core()
+        self.compiled_model = core.compile_model(str(xml_path), "CPU")
+        self.input_port = self.compiled_model.input(0)
+        self.output_ports = list(self.compiled_model.outputs)
+        self._ov = ov
+
+    def infer(self, input_tensor: Any) -> list[Any]:
+        outputs = self.compiled_model({self.input_port: input_tensor})
+        return [outputs[port] for port in self.output_ports]
+
+    def infer_async(
+        self,
+        requests: Iterable[tuple[Any, Any]],
+        *,
+        jobs: int,
+        callback: Callable[[Any, list[Any]], None],
+    ) -> None:
+        queue = self._ov.AsyncInferQueue(self.compiled_model, jobs)
+
+        def handle_complete(request: Any, userdata: Any) -> None:
+            callback(userdata, _copy_openvino_outputs(request))
+
+        queue.set_callback(handle_complete)
+        for input_tensor, userdata in requests:
+            queue.start_async({self.input_port: input_tensor}, userdata=userdata)
+        queue.wait_all()
+
+
+def _openvino_xml_path(model_path: Path) -> Path:
+    if not model_path.exists():
+        raise RuntimeAdapterError(f"Missing OpenVINO model artifact: {model_path}")
+
+    if model_path.is_file():
+        if model_path.suffix != ".xml":
+            raise RuntimeAdapterError(f"Expected an OpenVINO .xml model file: {model_path}")
+        return model_path
+
+    xml_files = sorted(model_path.glob("*.xml"))
+    if not xml_files:
+        raise RuntimeAdapterError(f"OpenVINO artifact directory contains no .xml file: {model_path}")
+    return xml_files[0]
+
+
+def _copy_openvino_outputs(request: Any) -> list[Any]:
+    outputs = []
+    for tensor in request.output_tensors:
+        outputs.append(tensor.data.copy())
+    return outputs

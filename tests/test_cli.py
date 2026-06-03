@@ -129,6 +129,51 @@ class CliWorkflowTest(unittest.TestCase):
             self.assertEqual(results["run"]["output_dir"], str(run_dir))
             self.assertEqual(len(results["results"]), 1)
 
+    def test_benchmark_dry_run_filters_async_concurrency(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            output_dir = tmp_path / "outputs"
+            config = ROOT / "configs" / "detection_v1.yaml"
+
+            with patch(
+                "edgecvbench.cli.collect_system_metadata",
+                return_value={"python": {"version": "test"}},
+            ):
+                self.assertEqual(
+                    main(
+                        [
+                            "benchmark",
+                            "--config",
+                            str(config),
+                            "--data-dir",
+                            str(tmp_path / "data"),
+                            "--models-dir",
+                            str(tmp_path / "models"),
+                            "--output-dir",
+                            str(output_dir),
+                            "--model",
+                            "yolov8n",
+                            "--runtime",
+                            "onnxruntime",
+                            "--device",
+                            "cpu",
+                            "--mode",
+                            "async",
+                            "--concurrency",
+                            "4",
+                            "--dry-run",
+                        ]
+                    ),
+                    0,
+                )
+
+            with (output_dir / "results.json").open("r", encoding="utf-8") as handle:
+                results = json.load(handle)
+
+            self.assertEqual(len(results["results"]), 1)
+            self.assertEqual(results["results"][0]["mode"], "async")
+            self.assertEqual(results["results"][0]["concurrency"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ The project is being designed around one practical question: which detection mod
 
 **Scaffolding**
 
-This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, CLI command surface, COCO val2017 data validation/download support, model cache validation with opt-in weight download/export hooks, and the first `YOLOv8n` ONNX Runtime CPU sync benchmark path.
+This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, CLI command surface, COCO val2017 data validation/download support, model cache validation with opt-in weight download/export hooks, and `YOLOv8n` CPU sync/async benchmark paths for ONNX Runtime and OpenVINO.
 
 No accuracy or latency numbers in this repository should be treated as measured results until they are produced by the benchmark runner and stored in the generated output reports.
 
@@ -53,8 +53,8 @@ The planned v1 benchmark matrix is:
 
 | Runtime | CPU | NVIDIA GPU | Sync | Async |
 | --- | --- | --- | --- | --- |
-| OpenVINO | Planned | Not v1 target | Planned | Planned via `AsyncInferQueue` |
-| ONNX Runtime | Planned | Planned via CUDA Execution Provider | Planned | Planned via application-level concurrency |
+| OpenVINO | Implemented for `YOLOv8n` sync/async | Not v1 target | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` via `AsyncInferQueue` |
+| ONNX Runtime | Implemented for `YOLOv8n` sync/async | Planned via CUDA Execution Provider | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` via application-level concurrency |
 | TensorRT | Not applicable | Planned | Planned | Planned via CUDA stream execution |
 
 Unsupported runtime/device combinations will be reported as skipped rather than hidden. This matters because deployment feasibility is part of the benchmark, not just raw performance.
@@ -114,7 +114,7 @@ NVIDIA GPU benchmarking will require a working host NVIDIA driver, Docker GPU ac
 
 ## CLI Workflow
 
-The scaffold exposes the intended command-line workflow. COCO val2017 layout validation, model cache validation, and the first `YOLOv8n` ONNX Runtime CPU sync inference path are implemented. Additional runtime/device/mode combinations will be filled in during later milestones.
+The scaffold exposes the intended command-line workflow. COCO val2017 layout validation, model cache validation, `YOLOv8n` ONNX Runtime CPU sync/async inference, and `YOLOv8n` OpenVINO CPU sync/async inference are implemented. Additional runtime/device/model combinations will be filled in during later milestones.
 
 ```bash
 edgecvbench prepare-data \
@@ -174,7 +174,7 @@ edgecvbench benchmark \
   --dry-run
 ```
 
-The first real benchmark path is:
+The first real sync benchmark path is:
 
 ```bash
 edgecvbench benchmark \
@@ -189,7 +189,58 @@ edgecvbench benchmark \
   --max-images 10
 ```
 
-This path requires COCO val2017 files, `models/artifacts/yolov8n/yolov8n.onnx`, and the CPU/vision Python dependencies.
+The matching async benchmark path adds the async mode and request concurrency:
+
+```bash
+edgecvbench benchmark \
+  --config configs/detection_v1.yaml \
+  --data-dir /data \
+  --models-dir /models \
+  --outputs-root /outputs \
+  --model yolov8n \
+  --runtime onnxruntime \
+  --device cpu \
+  --mode async \
+  --concurrency 4 \
+  --max-images 10
+```
+
+These paths require COCO val2017 files, `models/artifacts/yolov8n/yolov8n.onnx`, and the CPU/vision Python dependencies.
+
+The first OpenVINO CPU benchmark paths are:
+
+```bash
+edgecvbench prepare-models \
+  --config configs/detection_v1.yaml \
+  --models-dir /models \
+  --model yolov8n \
+  --export openvino
+
+edgecvbench benchmark \
+  --config configs/detection_v1.yaml \
+  --data-dir /data \
+  --models-dir /models \
+  --outputs-root /outputs \
+  --model yolov8n \
+  --runtime openvino \
+  --device cpu \
+  --mode sync \
+  --max-images 10
+
+edgecvbench benchmark \
+  --config configs/detection_v1.yaml \
+  --data-dir /data \
+  --models-dir /models \
+  --outputs-root /outputs \
+  --model yolov8n \
+  --runtime openvino \
+  --device cpu \
+  --mode async \
+  --concurrency 4 \
+  --max-images 10
+```
+
+These paths require `models/artifacts/yolov8n/openvino` in addition to the same COCO and CPU/vision dependencies.
 
 When `--output-dir` is omitted, benchmark runs are written using this convention:
 
@@ -285,9 +336,8 @@ These are intentionally out of scope for v1 so the first release can focus on a 
 Near-term milestones:
 
 - validate the benchmark package, local `.venv`, Docker images, COCO data preparation, and model cache preparation
-- validate the `YOLOv8n` ONNX Runtime CPU vertical slice against real COCO/model artifacts
+- validate the `YOLOv8n` ONNX Runtime and OpenVINO CPU sync/async vertical slices against real COCO/model artifacts
 - add COCO evaluation and report generation
-- add async execution support
 - add NVIDIA GPU and TensorRT execution support
 - expand the matrix to `YOLOv10n` and `RT-DETR-L`
 - publish the first full detection benchmark results

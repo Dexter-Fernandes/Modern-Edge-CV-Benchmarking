@@ -131,6 +131,11 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--device", help="Device id to benchmark, such as cpu.")
     benchmark.add_argument("--mode", help="Execution mode to benchmark, such as sync.")
     benchmark.add_argument(
+        "--concurrency",
+        type=int,
+        help="Async request concurrency. Sync mode requires concurrency 1.",
+    )
+    benchmark.add_argument(
         "--max-images",
         type=int,
         default=10,
@@ -297,6 +302,7 @@ def _benchmark_selection(args: argparse.Namespace) -> BenchmarkSelection:
         runtime=args.runtime or DEFAULT_RUNTIME,
         device=args.device or DEFAULT_DEVICE,
         mode=args.mode or DEFAULT_MODE,
+        concurrency=1 if args.concurrency is None else args.concurrency,
     )
 
 
@@ -325,10 +331,11 @@ def _filter_matrix(rows: list[dict[str, Any]], args: argparse.Namespace) -> list
         "runtime": args.runtime,
         "device": args.device,
         "mode": args.mode,
+        "concurrency": args.concurrency,
     }
     filtered = rows
     for key, value in filters.items():
-        if value:
+        if value is not None:
             filtered = [row for row in filtered if row[key] == value]
     return filtered
 

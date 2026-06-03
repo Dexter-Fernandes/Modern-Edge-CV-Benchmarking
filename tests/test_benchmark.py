@@ -26,6 +26,13 @@ class FakeOnnxSession:
         return [output]
 
 
+class FakeRuntimeAdapter(FakeOnnxSession):
+    def infer_async(self, requests, *, jobs: int, callback) -> None:
+        self.jobs = jobs
+        for input_tensor, userdata in requests:
+            callback(userdata, self.infer(input_tensor))
+
+
 @unittest.skipIf(detection.cv2 is None or detection.np is None, "vision dependencies unavailable")
 class BenchmarkVerticalSliceTest(unittest.TestCase):
     def test_yolov8n_onnxruntime_cpu_sync_with_fake_session(self) -> None:
@@ -51,7 +58,7 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
                 max_images=1,
                 warmup_iterations=1,
                 measurement_iterations=2,
-                session_factory=FakeOnnxSession,
+                session_factory=FakeRuntimeAdapter,
             )
 
             row = results["results"][0]
@@ -66,6 +73,129 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
                 predictions = json.load(handle)
             self.assertEqual(len(predictions), 2)
             self.assertEqual(predictions[0]["image_id"], 1)
+
+    def test_yolov8n_onnxruntime_cpu_async_with_fake_session(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            output_dir = root / "outputs"
+            _write_fake_coco_sample(data_dir)
+            model = config["models"][0]
+            artifact_path = expected_artifact_path(models_dir, model, "onnx")
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_bytes(b"fake-onnx")
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=output_dir,
+                selection=BenchmarkSelection(
+                    "yolov8n",
+                    "onnxruntime",
+                    "cpu",
+                    "async",
+                    concurrency=2,
+                ),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=4,
+                session_factory=FakeRuntimeAdapter,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["mode"], "async")
+            self.assertEqual(row["concurrency"], 2)
+            self.assertEqual(row["iterations"], 4)
+            self.assertEqual(row["detections"], 4)
+            self.assertGreater(row["throughput_fps"], 0)
+            self.assertTrue((output_dir / "predictions.coco.json").exists())
+
+            with (output_dir / "predictions.coco.json").open("r", encoding="utf-8") as handle:
+                predictions = json.load(handle)
+            self.assertEqual(len(predictions), 4)
+
+    def test_yolov8n_openvino_cpu_sync_with_fake_session(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            output_dir = root / "outputs"
+            _write_fake_coco_sample(data_dir)
+            model = config["models"][0]
+            artifact_path = expected_artifact_path(models_dir, model, "openvino")
+            artifact_path.mkdir(parents=True, exist_ok=True)
+            (artifact_path / "yolov8n.xml").write_text("<xml />", encoding="utf-8")
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=output_dir,
+                selection=BenchmarkSelection("yolov8n", "openvino", "cpu", "sync"),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=2,
+                session_factory=FakeRuntimeAdapter,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["runtime"], "openvino")
+            self.assertEqual(row["artifact"], "openvino")
+            self.assertEqual(row["mode"], "sync")
+            self.assertEqual(row["concurrency"], 1)
+            self.assertEqual(row["iterations"], 2)
+            self.assertEqual(row["detections"], 2)
+            self.assertTrue((output_dir / "predictions.coco.json").exists())
+
+    def test_yolov8n_openvino_cpu_async_with_fake_session(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            output_dir = root / "outputs"
+            _write_fake_coco_sample(data_dir)
+            model = config["models"][0]
+            artifact_path = expected_artifact_path(models_dir, model, "openvino")
+            artifact_path.mkdir(parents=True, exist_ok=True)
+            (artifact_path / "yolov8n.xml").write_text("<xml />", encoding="utf-8")
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=output_dir,
+                selection=BenchmarkSelection(
+                    "yolov8n",
+                    "openvino",
+                    "cpu",
+                    "async",
+                    concurrency=2,
+                ),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=4,
+                session_factory=FakeRuntimeAdapter,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["runtime"], "openvino")
+            self.assertEqual(row["artifact"], "openvino")
+            self.assertEqual(row["mode"], "async")
+            self.assertEqual(row["concurrency"], 2)
+            self.assertEqual(row["iterations"], 4)
+            self.assertEqual(row["detections"], 4)
+            self.assertGreater(row["throughput_fps"], 0)
 
 
 def _write_fake_coco_sample(data_dir: Path) -> None:
@@ -88,4 +218,3 @@ def _write_fake_coco_sample(data_dir: Path) -> None:
 
 if __name__ == "__main__":
     unittest.main()
-
