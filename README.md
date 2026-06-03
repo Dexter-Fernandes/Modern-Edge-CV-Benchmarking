@@ -63,6 +63,8 @@ Unsupported runtime/device combinations will be reported as skipped rather than 
 
 The project will be designed to run through Docker so the software environment is reproducible across systems. Hardware will still affect performance, so each benchmark run will record system metadata alongside the results.
 
+For local development, v1 will also include a Python virtual environment setup. The virtual environment is for editing, testing, and running the CLI during development; Docker remains the preferred path for reproducible benchmark runs.
+
 Planned mounted directories:
 
 - `data/`: datasets such as COCO val2017
@@ -125,6 +127,23 @@ The final report should make it easy to compare:
 - accuracy versus latency and throughput
 - export success versus deployment friction
 
+## V1 Execution Plan
+
+The v1 build should progress in small, testable slices:
+
+1. **Project scaffold**: create the Python package, local `.venv` setup, CLI entrypoint, config directory, Docker files, and standard workspace folders.
+2. **Benchmark config**: define the detection v1 matrix for models, runtimes, devices, image size, batch size, and async concurrency.
+3. **Docker baseline**: build CPU and GPU container targets that run with mounted data, model, and output caches.
+4. **Data preparation**: add COCO val2017 download and validation support.
+5. **Model preparation**: download source weights and export deployment artifacts where supported.
+6. **First vertical slice**: complete one end-to-end path with `YOLOv8n`, ONNX export, ONNX Runtime CPU, sync inference, a small COCO sample, and JSON output.
+7. **Runtime adapters**: add common interfaces for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA.
+8. **Sync vs async runner**: implement blocking single-request timing and multi-request async/concurrency timing.
+9. **COCO evaluation**: convert predictions to COCO detection format and calculate the required accuracy metrics.
+10. **System metadata**: record host, Docker, runtime, CPU, GPU, driver, and library details for every run.
+11. **Reports**: generate machine-readable results, tabular summaries, and a human-readable comparison report.
+12. **Full v1 benchmark run**: execute the complete detection matrix and mark unsupported combinations as skipped.
+
 ## Measurement Protocol
 
 The default v1 protocol will use:
@@ -167,13 +186,12 @@ These are intentionally out of scope for v1 so the first release can focus on a 
 
 ## Roadmap
 
-Near-term priorities:
+Near-term milestones:
 
-- define the Docker images and mounted cache layout
-- implement the config-driven benchmark CLI
-- prepare COCO val2017 evaluation support
-- implement model export to ONNX and TensorRT where supported
-- implement sync and async runners for OpenVINO, ONNX Runtime, and TensorRT
-- record system metadata for every benchmark run
-- generate JSON, CSV, and Markdown reports
-- publish initial detection comparison results once the pipeline is validated
+- scaffold the benchmark package, local `.venv`, and Docker images
+- complete the `YOLOv8n` ONNX Runtime CPU vertical slice
+- add COCO evaluation and report generation
+- add async execution support
+- add NVIDIA GPU and TensorRT execution support
+- expand the matrix to `YOLOv10n` and `RT-DETR-L`
+- publish the first full detection benchmark results
