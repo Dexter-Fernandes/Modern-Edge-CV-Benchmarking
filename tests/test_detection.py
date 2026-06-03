@@ -1,0 +1,55 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from edgecvbench import detection
+from edgecvbench.detection import LetterboxInfo, postprocess_yolo_output, preprocess_image
+
+
+@unittest.skipIf(detection.cv2 is None or detection.np is None, "vision dependencies unavailable")
+class DetectionPipelineTest(unittest.TestCase):
+    def test_preprocess_image_returns_batch_tensor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            image_path = Path(tmp) / "image.jpg"
+            image = detection.np.zeros((20, 40, 3), dtype=detection.np.uint8)
+            detection.cv2.imwrite(str(image_path), image)
+
+            tensor, info = preprocess_image(image_path, 640)
+
+        self.assertEqual(tensor.shape, (1, 3, 640, 640))
+        self.assertEqual(tensor.dtype, detection.np.float32)
+        self.assertEqual(info.original_width, 40)
+        self.assertEqual(info.original_height, 20)
+
+    def test_postprocess_yolo_output_returns_coco_prediction(self) -> None:
+        output = detection.np.zeros((1, 84, 1), dtype=detection.np.float32)
+        output[0, 0, 0] = 320
+        output[0, 1, 0] = 320
+        output[0, 2, 0] = 64
+        output[0, 3, 0] = 64
+        output[0, 4, 0] = 0.9
+
+        detections = postprocess_yolo_output(
+            [output],
+            LetterboxInfo(
+                ratio=1.0,
+                pad_x=0,
+                pad_y=0,
+                original_width=640,
+                original_height=640,
+                input_size=640,
+            ),
+            confidence_threshold=0.25,
+            iou_threshold=0.7,
+            max_detections=300,
+        )
+
+        self.assertEqual(len(detections), 1)
+        self.assertEqual(detections[0]["category_id"], 1)
+        self.assertAlmostEqual(detections[0]["score"], 0.9, places=5)
+        self.assertEqual(detections[0]["bbox"], [288.0, 288.0, 64.0, 64.0])
+
+
+if __name__ == "__main__":
+    unittest.main()
+

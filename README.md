@@ -8,7 +8,7 @@ The project is being designed around one practical question: which detection mod
 
 **Scaffolding**
 
-This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, CLI command surface, COCO val2017 data validation/download support, and model cache validation with opt-in weight download/export hooks.
+This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, CLI command surface, COCO val2017 data validation/download support, model cache validation with opt-in weight download/export hooks, and the first `YOLOv8n` ONNX Runtime CPU sync benchmark path.
 
 No accuracy or latency numbers in this repository should be treated as measured results until they are produced by the benchmark runner and stored in the generated output reports.
 
@@ -73,6 +73,18 @@ source .venv/bin/activate
 edgecvbench --help
 ```
 
+First-run CPU inference dependencies:
+
+```bash
+make deps-cpu
+```
+
+Model download/export support is a separate opt-in extra because it pulls heavier training/export dependencies. The helper installs CPU-only PyTorch before installing the export extra:
+
+```bash
+make deps-export
+```
+
 Scaffold checks:
 
 ```bash
@@ -102,7 +114,7 @@ NVIDIA GPU benchmarking will require a working host NVIDIA driver, Docker GPU ac
 
 ## CLI Workflow
 
-The scaffold exposes the intended command-line workflow. COCO val2017 layout validation and model cache validation are implemented; real inference execution will be filled in during the relevant milestones.
+The scaffold exposes the intended command-line workflow. COCO val2017 layout validation, model cache validation, and the first `YOLOv8n` ONNX Runtime CPU sync inference path are implemented. Additional runtime/device/mode combinations will be filled in during later milestones.
 
 ```bash
 edgecvbench prepare-data \
@@ -127,12 +139,13 @@ edgecvbench prepare-models \
   --models-dir /models
 ```
 
-The default `prepare-models` command validates the mounted model cache and writes `model_manifest.json`. To download source weights, opt in explicitly:
+The default `prepare-models` command validates the mounted model cache and writes `model_manifest.json`. Use `--model` to prepare a single model, or repeat it for multiple models. To download source weights, opt in explicitly:
 
 ```bash
 edgecvbench prepare-models \
   --config configs/detection_v1.yaml \
   --models-dir /models \
+  --model yolov8n \
   --download
 ```
 
@@ -142,6 +155,7 @@ To export deployment artifacts after weights are present, request the target for
 edgecvbench prepare-models \
   --config configs/detection_v1.yaml \
   --models-dir /models \
+  --model yolov8n \
   --export onnx
 ```
 
@@ -152,16 +166,44 @@ edgecvbench benchmark \
   --config configs/detection_v1.yaml \
   --data-dir /data \
   --models-dir /models \
-  --output-dir /outputs/run-id \
+  --outputs-root /outputs \
+  --model yolov8n \
+  --runtime onnxruntime \
+  --device cpu \
+  --mode sync \
   --dry-run
 ```
 
+The first real benchmark path is:
+
 ```bash
-edgecvbench report \
-  --results /outputs/run-id/results.json
+edgecvbench benchmark \
+  --config configs/detection_v1.yaml \
+  --data-dir /data \
+  --models-dir /models \
+  --outputs-root /outputs \
+  --model yolov8n \
+  --runtime onnxruntime \
+  --device cpu \
+  --mode sync \
+  --max-images 10
 ```
 
-The `benchmark --dry-run` path writes `results.json` and `system.json` without running inference. The `report` command turns `results.json` into `results.csv` and `report.md`. Real benchmark execution will be enabled once the runtime adapters are implemented.
+This path requires COCO val2017 files, `models/artifacts/yolov8n/yolov8n.onnx`, and the CPU/vision Python dependencies.
+
+When `--output-dir` is omitted, benchmark runs are written using this convention:
+
+```text
+outputs/[model]-[runtime]-[device]-run-[XXX]
+```
+
+The run number increments from the highest existing directory with the same prefix. It is padded to at least three digits, such as `001`, `002`, `023`, and `100`. For example, if `outputs/yolov8n-onnxruntime-cpu-run-023` exists, the next matching run becomes `outputs/yolov8n-onnxruntime-cpu-run-024`.
+
+```bash
+edgecvbench report --results /outputs/yolov8n-onnxruntime-cpu-run-001/results.json
+```
+
+The `benchmark --dry-run` path writes `results.json` and `system.json` without running inference. The `report` command turns `results.json` into `results.csv` and `report.md`.
 
 ## Expected Outputs
 
@@ -243,7 +285,7 @@ These are intentionally out of scope for v1 so the first release can focus on a 
 Near-term milestones:
 
 - validate the benchmark package, local `.venv`, Docker images, COCO data preparation, and model cache preparation
-- complete the `YOLOv8n` ONNX Runtime CPU vertical slice
+- validate the `YOLOv8n` ONNX Runtime CPU vertical slice against real COCO/model artifacts
 - add COCO evaluation and report generation
 - add async execution support
 - add NVIDIA GPU and TensorRT execution support

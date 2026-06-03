@@ -9,6 +9,7 @@ from edgecvbench.models import (
     expected_weight_path,
     normalize_export_formats,
     prepare_models,
+    select_models,
 )
 
 
@@ -61,6 +62,47 @@ class ModelPreparationTest(unittest.TestCase):
             normalize_export_formats(["onnx", "all", "onnx"]),
             ["onnx", "openvino", "tensorrt"],
         )
+
+    def test_model_selection_limits_manifest_to_requested_models(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = prepare_models(config, tmp, model_ids=["yolov8n"])
+
+        self.assertEqual(manifest["selected_models"], ["yolov8n"])
+        self.assertEqual([model["id"] for model in manifest["models"]], ["yolov8n"])
+        self.assertTrue(all(item.startswith("yolov8n:") for item in manifest["missing"]))
+
+    def test_unknown_model_selection_fails(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with self.assertRaises(ModelError):
+            select_models(config, ["does-not-exist"])
+
+    def test_strict_export_scope_only_requires_requested_artifacts(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+        model = config["models"][0]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            weight_path = expected_weight_path(root, model)
+            weight_path.parent.mkdir(parents=True, exist_ok=True)
+            weight_path.write_bytes(b"weights")
+            onnx_path = expected_artifact_path(root, model, "onnx")
+            onnx_path.parent.mkdir(parents=True, exist_ok=True)
+            onnx_path.write_bytes(b"onnx")
+
+            manifest = prepare_models(
+                config,
+                root,
+                model_ids=["yolov8n"],
+                export_formats=["onnx"],
+                strict=True,
+            )
+
+        self.assertEqual(manifest["status"], "ready")
+        self.assertEqual(manifest["required_exports"], ["onnx"])
+        self.assertEqual(manifest["missing"], [])
 
 
 if __name__ == "__main__":

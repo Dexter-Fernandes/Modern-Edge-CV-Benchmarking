@@ -8,10 +8,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .benchmark import BenchmarkError, BenchmarkSelection, run_benchmark
 from .config import ConfigError, expand_benchmark_matrix, load_config, summarize_config
 from .data import DatasetError, prepare_dataset
 from .metadata import collect_system_metadata
 from .models import EXPORT_FORMATS, ModelError, prepare_models
+
+DEFAULT_MODEL = "yolov8n"
+DEFAULT_RUNTIME = "onnxruntime"
+DEFAULT_DEVICE = "cpu"
+DEFAULT_MODE = "sync"
 
 RESULT_FIELDS = [
     "model",
@@ -33,6 +39,13 @@ RESULT_FIELDS = [
     "latency_p95_ms",
     "latency_p99_ms",
     "throughput_fps",
+    "preprocess_mean_ms",
+    "inference_mean_ms",
+    "postprocess_mean_ms",
+    "images_loaded",
+    "iterations",
+    "detections",
+    "predictions_file",
 ]
 
 
@@ -73,6 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_models.add_argument("--config", required=True, help="Path to benchmark YAML config.")
     prepare_models.add_argument("--models-dir", required=True, help="Mounted model cache directory.")
     prepare_models.add_argument(
+        "--model",
+        action="append",
+        help="Model id to prepare. Repeat for multiple models. Defaults to all configured models.",
+    )
+    prepare_models.add_argument(
         "--download",
         action="store_true",
         help="Download missing source weights before validating the model cache.",
@@ -99,7 +117,35 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--config", required=True, help="Path to benchmark YAML config.")
     benchmark.add_argument("--data-dir", required=True, help="Mounted dataset cache directory.")
     benchmark.add_argument("--models-dir", required=True, help="Mounted model cache directory.")
-    benchmark.add_argument("--output-dir", required=True, help="Benchmark output directory.")
+    benchmark.add_argument(
+        "--output-dir",
+        help="Benchmark output directory. Overrides automatic run directory allocation.",
+    )
+    benchmark.add_argument(
+        "--outputs-root",
+        default="outputs",
+        help="Root directory for automatically allocated benchmark run directories.",
+    )
+    benchmark.add_argument("--model", help="Model id to benchmark, such as yolov8n.")
+    benchmark.add_argument("--runtime", help="Runtime id to benchmark, such as onnxruntime.")
+    benchmark.add_argument("--device", help="Device id to benchmark, such as cpu.")
+    benchmark.add_argument("--mode", help="Execution mode to benchmark, such as sync.")
+    benchmark.add_argument(
+        "--max-images",
+        type=int,
+        default=10,
+        help="Maximum number of COCO images to load for the current benchmark run.",
+    )
+    benchmark.add_argument(
+        "--warmup-iterations",
+        type=int,
+        help="Override warmup iterations from the config.",
+    )
+    benchmark.add_argument(
+        "--measurement-iterations",
+        type=int,
+        help="Override measurement iterations from the config.",
+    )
     benchmark.add_argument(
         "--dry-run",
         action="store_true",
@@ -148,6 +194,7 @@ def cmd_prepare_models(args: argparse.Namespace) -> int:
     manifest = prepare_models(
         config,
         models_dir,
+        model_ids=args.model,
         download=args.download,
         export_formats=args.export,
         force=args.force,
@@ -165,17 +212,28 @@ def cmd_prepare_models(args: argparse.Namespace) -> int:
 
 def cmd_benchmark(args: argparse.Namespace) -> int:
     config = load_config(args.config)
-    output_dir = Path(args.output_dir)
+    selection = _benchmark_selection(args)
+    output_dir = _resolve_output_dir(args, selection)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if not args.dry_run:
-        print(
-            "Real inference is not implemented yet. Use --dry-run to validate the planned matrix.",
-            file=sys.stderr,
+        results = run_benchmark(
+            config,
+            data_dir=args.data_dir,
+            models_dir=args.models_dir,
+            output_dir=output_dir,
+            selection=selection,
+            max_images=args.max_images,
+            warmup_iterations=args.warmup_iterations,
+            measurement_iterations=args.measurement_iterations,
         )
-        return 2
+        _write_json(output_dir / "results.json", results)
+        _write_json(output_dir / "system.json", collect_system_metadata())
+        print(f"Wrote benchmark results: {output_dir / 'results.json'}")
+        print(f"Wrote system metadata: {output_dir / 'system.json'}")
+        return 0
 
-    results = _build_dry_run_results(config, args)
+    results = _build_dry_run_results(config, args, output_dir)
     _write_json(output_dir / "results.json", results)
     _write_json(output_dir / "system.json", collect_system_metadata())
     print(f"Wrote dry-run results: {output_dir / 'results.json'}")
@@ -205,8 +263,12 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
-def _build_dry_run_results(config: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
-    rows = [_with_empty_metrics(row) for row in expand_benchmark_matrix(config)]
+def _build_dry_run_results(
+    config: dict[str, Any],
+    args: argparse.Namespace,
+    output_dir: Path,
+) -> dict[str, Any]:
+    rows = [_with_empty_metrics(row) for row in _filter_matrix(expand_benchmark_matrix(config), args)]
     return {
         "schema_version": 1,
         "run": {
@@ -215,9 +277,10 @@ def _build_dry_run_results(config: dict[str, Any], args: argparse.Namespace) -> 
             "config": str(args.config),
             "data_dir": str(args.data_dir),
             "models_dir": str(args.models_dir),
+            "output_dir": str(output_dir),
             "note": "No inference was executed and no accuracy or latency metrics were measured.",
         },
-        "summary": summarize_config(config),
+        "summary": _summarize_rows(config, rows),
         "results": rows,
     }
 
@@ -226,6 +289,60 @@ def _with_empty_metrics(row: dict[str, Any]) -> dict[str, Any]:
     result_row = {field: "" for field in RESULT_FIELDS}
     result_row.update(row)
     return result_row
+
+
+def _benchmark_selection(args: argparse.Namespace) -> BenchmarkSelection:
+    return BenchmarkSelection(
+        model=args.model or DEFAULT_MODEL,
+        runtime=args.runtime or DEFAULT_RUNTIME,
+        device=args.device or DEFAULT_DEVICE,
+        mode=args.mode or DEFAULT_MODE,
+    )
+
+
+def _resolve_output_dir(args: argparse.Namespace, selection: BenchmarkSelection) -> Path:
+    if args.output_dir:
+        return Path(args.output_dir)
+    return _next_run_dir(Path(args.outputs_root), selection)
+
+
+def _next_run_dir(outputs_root: Path, selection: BenchmarkSelection) -> Path:
+    prefix = f"{selection.model}-{selection.runtime}-{selection.device}-run-"
+    latest = 0
+    if outputs_root.exists():
+        for child in outputs_root.iterdir():
+            if not child.is_dir() or not child.name.startswith(prefix):
+                continue
+            suffix = child.name[len(prefix) :]
+            if suffix.isdigit():
+                latest = max(latest, int(suffix))
+    return outputs_root / f"{prefix}{latest + 1:03d}"
+
+
+def _filter_matrix(rows: list[dict[str, Any]], args: argparse.Namespace) -> list[dict[str, Any]]:
+    filters = {
+        "model": args.model,
+        "runtime": args.runtime,
+        "device": args.device,
+        "mode": args.mode,
+    }
+    filtered = rows
+    for key, value in filters.items():
+        if value:
+            filtered = [row for row in filtered if row[key] == value]
+    return filtered
+
+
+def _summarize_rows(config: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    summary = summarize_config(config)
+    summary.update(
+        {
+            "matrix_rows": len(rows),
+            "planned_rows": sum(row["status"] == "planned" for row in rows),
+            "skipped_rows": sum(row["status"] == "skipped" for row in rows),
+        }
+    )
+    return summary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -244,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return args.func(args)
-    except (ConfigError, DatasetError, ModelError) as exc:
+    except (BenchmarkError, ConfigError, DatasetError, ModelError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 

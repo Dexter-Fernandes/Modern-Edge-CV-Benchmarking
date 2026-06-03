@@ -22,4 +22,3 @@ RUN python3 -m pip install --upgrade pip \
 # the engine-build path is implemented and tested on an NVIDIA host.
 ENTRYPOINT ["edgecvbench"]
 CMD ["--help"]
-

@@ -83,10 +83,14 @@ execution:
   warmup_iterations: 20
   measurement_iterations: 100
 
+postprocess:
+  confidence_threshold: 0.25
+  iou_threshold: 0.7
+  max_detections: 300
+
 outputs:
   result_files:
     - results.json
     - results.csv
     - report.md
     - system.json
-

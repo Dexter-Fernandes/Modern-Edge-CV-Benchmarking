@@ -23,6 +23,7 @@ def prepare_models(
     config: dict[str, Any],
     models_dir: str | Path,
     *,
+    model_ids: Iterable[str] | None = None,
     download: bool = False,
     export_formats: Iterable[str] | None = None,
     force: bool = False,
@@ -34,15 +35,18 @@ def prepare_models(
     (root / "artifacts").mkdir(parents=True, exist_ok=True)
 
     requested_exports = normalize_export_formats(export_formats)
+    selected_models = select_models(config, model_ids)
     events = []
 
-    for model in config["models"]:
+    for model in selected_models:
         if download:
             events.append(_download_model_weights(model, root, force=force))
         if requested_exports:
             events.extend(_export_model_artifacts(model, root, requested_exports, config, force=force))
 
-    manifest = _validate_model_cache(config, root)
+    required_exports = requested_exports or None
+    manifest = _validate_model_cache(selected_models, root, required_exports=required_exports)
+    manifest["selected_models"] = [model["id"] for model in selected_models]
     manifest["download"] = {"enabled": download, "force": force}
     manifest["export"] = {"formats": requested_exports, "force": force}
     manifest["events"] = events
@@ -51,6 +55,20 @@ def prepare_models(
         raise ModelError("Model cache is not ready. Missing: " + ", ".join(manifest["missing"]))
 
     return manifest
+
+
+def select_models(config: dict[str, Any], model_ids: Iterable[str] | None) -> list[dict[str, Any]]:
+    models = config["models"]
+    if not model_ids:
+        return models
+
+    requested = list(dict.fromkeys(model_ids))
+    by_id = {model["id"]: model for model in models}
+    missing = [model_id for model_id in requested if model_id not in by_id]
+    if missing:
+        raise ModelError(f"Unknown model id(s): {', '.join(missing)}")
+
+    return [by_id[model_id] for model_id in requested]
 
 
 def normalize_export_formats(formats: Iterable[str] | None) -> list[str]:
@@ -84,11 +102,16 @@ def expected_artifact_path(models_dir: str | Path, model: dict[str, Any], export
     raise ModelError(f"Unsupported export format '{export_format}'.")
 
 
-def _validate_model_cache(config: dict[str, Any], root: Path) -> dict[str, Any]:
+def _validate_model_cache(
+    models: list[dict[str, Any]],
+    root: Path,
+    *,
+    required_exports: list[str] | None = None,
+) -> dict[str, Any]:
     model_entries = []
     missing = []
 
-    for model in config["models"]:
+    for model in models:
         weight_path = expected_weight_path(root, model)
         model_missing = []
         weight_exists = weight_path.exists()
@@ -105,7 +128,7 @@ def _validate_model_cache(config: dict[str, Any], root: Path) -> dict[str, Any]:
                 "exists": artifact_exists,
                 "type": artifact_type,
             }
-            if not artifact_exists:
+            if not artifact_exists and _is_required_export(export_format, model, required_exports):
                 model_missing.append(str(artifact_path.relative_to(root)))
 
         missing.extend(f"{model['id']}:{item}" for item in model_missing)
@@ -128,9 +151,20 @@ def _validate_model_cache(config: dict[str, Any], root: Path) -> dict[str, Any]:
     return {
         "status": "ready" if not missing else "missing",
         "models_dir": str(root),
+        "required_exports": required_exports or "all",
         "models": model_entries,
         "missing": missing,
     }
+
+
+def _is_required_export(
+    export_format: str,
+    model: dict[str, Any],
+    required_exports: list[str] | None,
+) -> bool:
+    if required_exports is None:
+        return True
+    return export_format in required_exports and export_format in model["exports"]
 
 
 def _download_model_weights(model: dict[str, Any], root: Path, *, force: bool) -> dict[str, Any]:
@@ -182,11 +216,7 @@ def _export_model_artifacts(
     if unsupported:
         raise ModelError(f"Model {model['id']} does not support exports: {', '.join(unsupported)}")
 
-    loader = _load_ultralytics_class(model)
-    image_size = config["execution"]["image_size"]
-    batch_size = config["execution"]["batch_size"]
-    loaded = loader(str(weight_path))
-
+    pending_exports = []
     for export_format in requested_exports:
         destination = expected_artifact_path(root, model, export_format)
         event = {
@@ -200,7 +230,17 @@ def _export_model_artifacts(
             event["status"] = "cached"
             events.append(event)
             continue
+        pending_exports.append((export_format, destination, event))
 
+    if not pending_exports:
+        return events
+
+    loader = _load_ultralytics_class(model)
+    image_size = config["execution"]["image_size"]
+    batch_size = config["execution"]["batch_size"]
+    loaded = loader(str(weight_path))
+
+    for export_format, destination, event in pending_exports:
         destination.parent.mkdir(parents=True, exist_ok=True)
         exported = loaded.export(
             format=ULTRALYTICS_EXPORT_FORMATS[export_format],
