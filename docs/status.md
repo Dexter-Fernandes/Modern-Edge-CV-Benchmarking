@@ -123,17 +123,19 @@ Throughput is the number of completed requests per second. It is reported as fra
 
 Async execution can improve throughput by keeping a runtime busy with multiple in-flight requests, but per-request latency can increase because requests may wait inside the concurrent workload.
 
-Smoke runs are useful for validating the pipeline, but they should not be presented as final benchmark results. Publishable results should use a consistent protocol, preferably full COCO val2017, matching warmup/measurement settings, and recorded system metadata.
+Smoke runs are useful for validating the pipeline, but they should not be presented as final benchmark results. Publishable results should use a consistent protocol, full COCO val2017, matching warmup/measurement settings, and recorded system metadata.
 
 Latest 100-image `YOLOv8n` runtime validation summary: [YOLOv8n Validation Results](yolov8n-validation-results.md).
 
-The 100-image validation run has already validated the implemented `YOLOv8n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The next major milestone is the full publishable COCO val2017 benchmark run.
+Full COCO val2017 `YOLOv8n` benchmark summary: [YOLOv8n COCO val2017 Results](yolov8n-coco-val2017-results.md).
+
+The 100-image validation run has already validated the implemented `YOLOv8n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The full COCO val2017 run has now established the publishable `YOLOv8n` baseline for the implemented runtime matrix.
 
 ## Remaining YOLOv8n Goals
 
 High-priority:
 
-- full publishable COCO val2017 benchmark run with consistent settings
+- review and publish the full COCO val2017 `YOLOv8n` result summary
 
 Polish:
 
