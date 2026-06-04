@@ -224,3 +224,5 @@ data/*
 models/
 outputs/*
 !outputs/.gitkeep
+
+story.md

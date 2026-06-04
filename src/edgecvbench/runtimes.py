@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Lock
 from typing import Any, Callable, Iterable
 
 
@@ -63,9 +64,11 @@ class OnnxRuntimeCudaAdapter:
                 f"Active providers: {', '.join(self.session.get_providers()) or 'none'}."
             )
         self.input_name = self.session.get_inputs()[0].name
+        self._lock = Lock()
 
     def infer(self, input_tensor: Any) -> list[Any]:
-        return self.session.run(None, {self.input_name: input_tensor})
+        with self._lock:
+            return self.session.run(None, {self.input_name: input_tensor})
 
 
 def onnxruntime_cuda_unavailable_reason(ort: Any | None = None) -> str | None:

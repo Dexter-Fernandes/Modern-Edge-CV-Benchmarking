@@ -36,6 +36,7 @@ Implemented infrastructure:
 - system metadata in `system.json`
 
 Detailed status lives in `docs/status.md`.
+The interview/learning narrative lives in `story.md`.
 
 ## Repo Conventions
 
@@ -44,12 +45,13 @@ Detailed status lives in `docs/status.md`.
 - Benchmark-suite orchestration lives in `src/edgecvbench/suite.py`.
 - Report and CSV/Markdown generation lives in `src/edgecvbench/reporting.py`.
 - Output directory naming/allocation lives in `src/edgecvbench/paths.py`.
-- Implemented benchmark path support lives in `src/edgecvbench/support.py`; CUDA paths should extend this registry when implemented.
+- Implemented benchmark path support lives in `src/edgecvbench/support.py`; new runtime/device paths should extend this registry.
 - Runtime adapters live in `src/edgecvbench/runtimes.py`.
 - Model artifact helpers live in `src/edgecvbench/models.py`.
 - System/library metadata lives in `src/edgecvbench/metadata.py`.
 - Tests are under `tests/` and use `unittest`.
 - Keep changes scoped to the current milestone.
+- Update `story.md` when a milestone changes the project narrative, such as a new runtime path, benchmark capability, architecture cleanup, or important methodology decision. Keep entries concise and interview-focused; do not update it for tiny mechanical edits.
 - Do not invent benchmark numbers.
 - Do not commit generated runtime data.
 
@@ -105,12 +107,12 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Validate ONNX Runtime CUDA on a GPU-capable host/container, then continue the `YOLOv8n` GPU runtime matrix with TensorRT.
+Continue the `YOLOv8n` GPU runtime matrix with TensorRT.
 
 Near-term requirements:
 
 - keep `benchmark-suite` from crashing on machines without GPU support
-- record unavailable CUDA provider/GPU rows as skipped with clear reasons
+- record unavailable TensorRT/CUDA provider or GPU rows as skipped with clear reasons
 - add TensorRT export and inference paths when moving beyond ONNX Runtime CUDA
 - update README/status docs only where needed
 - verify with unit tests and, if possible, a dry-run or smoke command
@@ -118,5 +120,5 @@ Near-term requirements:
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md and docs/status.md. Next milestone: validate ONNX Runtime CUDA on a GPU-capable host/container, then plan TensorRT. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: plan TensorRT for YOLOv8n. Plan first, no code.
 ```

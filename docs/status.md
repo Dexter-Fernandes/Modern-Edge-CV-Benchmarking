@@ -51,7 +51,7 @@ Current module ownership after cleanup:
 - `src/edgecvbench/reporting.py` owns `results.csv` writing, Markdown report generation, report value formatting, and best-value highlighting.
 - `src/edgecvbench/suite.py` owns `benchmark-suite` orchestration, including matrix filtering, suite preflight rows, dry-run/planned rows, failed rows, and suite artifact writing.
 - `src/edgecvbench/paths.py` owns output directory naming/allocation for single benchmark runs and suite runs.
-- `src/edgecvbench/support.py` owns the implemented benchmark path registry. CUDA support should extend this registry later when ONNX Runtime CUDA paths are implemented.
+- `src/edgecvbench/support.py` owns the implemented benchmark path registry. New runtime/device paths should extend this registry.
 
 ## V1 Models
 
@@ -127,7 +127,6 @@ Smoke runs are useful for validating the pipeline, but they should not be presen
 
 High-priority:
 
-- GPU execution validation for ONNX Runtime CUDA on a GPU-capable host/container
 - TensorRT engine export and validation
 - TensorRT CUDA sync
 - TensorRT CUDA async
