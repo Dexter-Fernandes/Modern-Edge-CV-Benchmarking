@@ -205,6 +205,7 @@ tempCodeRunnerFile.py
 
 # Ruff stuff:
 .ruff_cache/
+.tmp/
 
 # PyPI configuration file
 .pypirc
@@ -216,3 +217,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Benchmark caches and generated artifacts
+data/*
+!data/.gitkeep
+models/
+outputs/*
+!outputs/.gitkeep
+
+story.md

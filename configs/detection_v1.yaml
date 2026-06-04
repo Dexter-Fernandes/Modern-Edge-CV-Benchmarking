@@ -1,0 +1,96 @@
+project:
+  id: detection_v1
+  name: Object Detection V1
+  task: object_detection
+
+dataset:
+  id: coco2017
+  split: val2017
+  image_root: coco/val2017
+  annotation_file: coco/annotations/instances_val2017.json
+  metrics:
+    - AP
+    - AP50
+    - AP75
+    - APs
+    - APm
+    - APl
+
+models:
+  - id: yolov8n
+    display_name: YOLOv8n
+    family: yolo
+    source: ultralytics
+    weights: yolov8n.pt
+    exports:
+      - onnx
+      - openvino
+      - tensorrt
+  - id: yolov10n
+    display_name: YOLOv10n
+    family: yolo
+    source: ultralytics
+    weights: yolov10n.pt
+    exports:
+      - onnx
+      - openvino
+      - tensorrt
+  - id: rtdetr-l
+    display_name: RT-DETR-L
+    family: transformer_detector
+    source: ultralytics
+    weights: rtdetr-l.pt
+    exports:
+      - onnx
+      - openvino
+      - tensorrt
+
+runtimes:
+  - id: openvino
+    display_name: OpenVINO
+    artifact: openvino
+    devices:
+      - cpu
+    modes:
+      - sync
+      - async
+  - id: onnxruntime
+    display_name: ONNX Runtime
+    artifact: onnx
+    devices:
+      - cpu
+      - cuda
+    modes:
+      - sync
+      - async
+  - id: tensorrt
+    display_name: TensorRT
+    artifact: tensorrt
+    devices:
+      - cuda
+    modes:
+      - sync
+      - async
+
+execution:
+  image_size: 640
+  batch_size: 1
+  async_concurrency:
+    - 1
+    - 2
+    - 4
+    - 8
+  warmup_iterations: 20
+  measurement_iterations: 100
+
+postprocess:
+  confidence_threshold: 0.25
+  iou_threshold: 0.7
+  max_detections: 300
+
+outputs:
+  result_files:
+    - results.json
+    - results.csv
+    - report.md
+    - system.json

@@ -4,176 +4,147 @@ Modern Edge CV Benchmarking is a Docker-first computer vision benchmarking proje
 
 The project is being designed around one practical question: which detection model and inference runtime combination gives the best balance of accuracy, latency, throughput, model size, exportability, and deployment friction when tested under reproducible conditions?
 
-## Status
+## Current Status
 
-**Planning / Scaffolding**
+This repository is still in active v1 development and does not publish final benchmark results yet. The first `YOLOv8n` CPU benchmark paths are implemented for ONNX Runtime and OpenVINO, including sync/async execution, COCO AP evaluation, suite-level execution, report highlighting, and runtime/library version fields in result rows.
 
-This repository is not yet a completed benchmark and does not currently publish benchmark results. The near-term goal is to build a reproducible v1 benchmark for object detection, then expand into additional model families and vision tasks after the detection workflow is reliable.
-
-No accuracy or latency numbers in this repository should be treated as measured results until they are produced by the benchmark runner and stored in the generated output reports.
+Detailed implementation status, remaining milestones, and current benchmark commands live in [docs/status.md](docs/status.md).
 
 ## V1 Scope
 
-The first version is intentionally focused on object detection so the project can produce a complete, repeatable, resume-ready benchmark before expanding to segmentation, depth estimation, or open-vocabulary vision.
-
-Planned v1 models:
+The first version is detection-only and focuses on:
 
 - `YOLOv8n`
 - `YOLOv10n`
 - `RT-DETR-L`
 
-`RT-DETR-L` is included as a larger transformer-based detector for architectural contrast. It should not be interpreted as a tiny edge model in the same category as the nano YOLO variants.
+The benchmark compares deployment-oriented dimensions:
 
-## Benchmark Goals
+- COCO detection accuracy: `AP`, `AP50`, `AP75`, `APs`, `APm`, and `APl`
+- latency: mean, median, p95, and p99 milliseconds per request
+- throughput: completed frames per second
+- synchronous versus asynchronous inference
+- CPU versus NVIDIA GPU execution where supported
+- export success, artifact size, runtime compatibility, and deployment friction
 
-The benchmark will compare each model across deployment-oriented dimensions:
+## Quick Start
 
-- **Accuracy**: COCO detection metrics, including AP, AP50, AP75, APs, APm, and APl
-- **Latency**: mean, median, p95, and p99 inference latency
-- **Throughput**: frames per second under synchronous and asynchronous execution
-- **Runtime behavior**: sync inference versus async/multi-request inference
-- **Device behavior**: CPU execution versus NVIDIA GPU execution where supported
-- **Model footprint**: source weight size, ONNX artifact size, and TensorRT engine size where applicable
-- **Exportability**: whether each model successfully exports to deployment formats
-- **Deployment suitability**: runtime compatibility, setup friction, and unsupported combinations
+Create the local development environment:
 
-### COCO AP Size Metrics
+```bash
+make venv
+source .venv/bin/activate
+make deps-cpu
+```
 
-The benchmark will use COCO-style object detection evaluation so the report can include object-size-specific precision metrics:
+Install model download/export support when needed:
 
-- `APs`: Average Precision for small objects, less than 32 x 32 pixels
-- `APm`: Average Precision for medium objects, from 32 x 32 to 96 x 96 pixels
-- `APl`: Average Precision for large objects, greater than 96 x 96 pixels
+```bash
+make deps-export
+```
 
-These metrics are important because edge deployments often care not only about overall AP, but also about whether small or distant objects remain detectable after export and runtime optimization.
+Validate the scaffold:
 
-## Runtime Matrix
+```bash
+make smoke
+make test
+```
 
-The planned v1 benchmark matrix is:
+## Data And Models
 
-| Runtime | CPU | NVIDIA GPU | Sync | Async |
-| --- | --- | --- | --- | --- |
-| OpenVINO | Planned | Not v1 target | Planned | Planned via `AsyncInferQueue` |
-| ONNX Runtime | Planned | Planned via CUDA Execution Provider | Planned | Planned via application-level concurrency |
-| TensorRT | Not applicable | Planned | Planned | Planned via CUDA stream execution |
-
-Unsupported runtime/device combinations will be reported as skipped rather than hidden. This matters because deployment feasibility is part of the benchmark, not just raw performance.
-
-## Docker-First Workflow
-
-The project will be designed to run through Docker so the software environment is reproducible across systems. Hardware will still affect performance, so each benchmark run will record system metadata alongside the results.
-
-Planned mounted directories:
+Runtime state is kept out of git:
 
 - `data/`: datasets such as COCO val2017
-- `models/`: downloaded weights, exported ONNX files, and TensorRT engines
-- `outputs/`: benchmark results, reports, and system metadata
+- `models/`: downloaded weights and exported artifacts
+- `outputs/`: benchmark runs, suite reports, predictions, and system metadata
 
-Planned container variants:
-
-- **CPU image**: OpenVINO CPU and ONNX Runtime CPU
-- **GPU image**: ONNX Runtime CUDA and TensorRT CUDA
-
-NVIDIA GPU benchmarking will require a working host NVIDIA driver, Docker GPU access, and the NVIDIA Container Toolkit. Docker makes the software stack portable, but it does not remove the need for compatible GPU drivers on the host machine.
-
-## Planned CLI Workflow
-
-The benchmark runner is expected to expose a command-line workflow similar to:
+Prepare COCO val2017:
 
 ```bash
 edgecvbench prepare-data \
   --dataset coco2017 \
-  --data-dir /data
+  --data-dir data \
+  --download
 ```
+
+Prepare the first YOLOv8n artifacts:
 
 ```bash
 edgecvbench prepare-models \
   --config configs/detection_v1.yaml \
-  --models-dir /models
+  --models-dir models \
+  --model yolov8n \
+  --download \
+  --export onnx openvino
 ```
+
+## Running Benchmarks
+
+Run a single benchmark:
 
 ```bash
 edgecvbench benchmark \
   --config configs/detection_v1.yaml \
-  --data-dir /data \
-  --models-dir /models \
-  --output-dir /outputs/run-id
+  --data-dir data \
+  --models-dir models \
+  --outputs-root outputs \
+  --model yolov8n \
+  --runtime onnxruntime \
+  --device cpu \
+  --mode sync \
+  --max-images 100
 ```
+
+Run the currently runnable suite:
 
 ```bash
-edgecvbench report \
-  --results /outputs/run-id/results.json
+edgecvbench benchmark-suite \
+  --config configs/detection_v1.yaml \
+  --data-dir data \
+  --models-dir models \
+  --outputs-root outputs \
+  --max-images 100 \
+  --warmup-iterations 20 \
+  --measurement-iterations 100
 ```
 
-The exact command names and options may evolve during implementation, but the intended workflow is to separate dataset preparation, model preparation, benchmark execution, and report generation.
+The suite command expands the config matrix, runs supported rows sequentially, and records unavailable or unimplemented rows as `skipped` with a reason instead of crashing the whole run.
 
-## Expected Outputs
+## Implementation Layout
 
-Each benchmark run is expected to produce:
+The CLI is intentionally thin: `reporting.py` owns CSV/Markdown reports, `suite.py` owns `benchmark-suite` orchestration, `paths.py` owns output directory allocation, and `support.py` owns the implemented benchmark path registry. Future CUDA support should extend the registry when those paths are implemented.
 
-- `results.json`: machine-readable benchmark results
-- `results.csv`: tabular results for analysis and plotting
-- `report.md`: human-readable comparison report
-- `system.json`: host, Docker, runtime, CPU, GPU, driver, and library metadata
+## Outputs
 
-The final report should make it easy to compare:
+Single benchmark runs use:
 
-- model versus model
-- runtime versus runtime
-- CPU versus NVIDIA GPU
-- synchronous versus asynchronous inference
-- accuracy versus latency and throughput
-- export success versus deployment friction
+```text
+outputs/[model]-[runtime]-[device]-run-[XXX]
+```
 
-## Measurement Protocol
+Suite runs use:
 
-The default v1 protocol will use:
+```text
+outputs/suite-run-[XXX]
+```
 
-- COCO val2017 for detection accuracy
-- batch size 1 to reflect low-latency camera-stream inference
-- image size 640 for the initial detector comparison
-- synchronous single-request inference
-- asynchronous inference with request/concurrency counts such as 1, 2, 4, and 8
-- repeatable warmup and measurement phases
-- explicit recording of skipped or failed export/runtime combinations
+Expected artifacts include:
 
-For quick development and CI checks, the benchmark may also support small sample runs. Those smoke-test runs are useful for validating the pipeline, but they should not be presented as final model-quality results.
+- `results.json`
+- `results.csv`
+- `report.md`
+- `system.json`
+- `predictions.coco.json` for completed benchmark rows
 
-## Why This Project
+## Docker
 
-Choosing a computer vision model for production is rarely a pure accuracy decision. A model that performs well in research settings may be too slow for edge inference, too large to deploy comfortably, difficult to export, or poorly suited to the available runtime.
+Docker is the preferred path for reproducible benchmark runs, while `.venv` is used for local development.
 
-This project exists to benchmark those tradeoffs directly. Instead of asking which model is best in the abstract, it asks which model is best under specific deployment constraints:
+Build images:
 
-- the fastest model that still clears a quality threshold
-- the strongest accuracy option within a latency budget
-- the best throughput option under async execution
-- the most portable model across export and inference runtimes
-- the model with the least deployment friction for a target CPU or NVIDIA GPU system
+```bash
+make docker-build-cpu
+make docker-build-gpu
+```
 
-## Future Expansion
-
-After the detection benchmark is complete, the project may expand to additional modern CV model families and tasks, including:
-
-- `EfficientViT`
-- `Grounding DINO`
-- `MobileSAM`
-- `Depth Anything v2`
-- segmentation
-- depth estimation
-- open-vocabulary visual understanding
-
-These are intentionally out of scope for v1 so the first release can focus on a complete, reproducible object detection benchmark.
-
-## Roadmap
-
-Near-term priorities:
-
-- define the Docker images and mounted cache layout
-- implement the config-driven benchmark CLI
-- prepare COCO val2017 evaluation support
-- implement model export to ONNX and TensorRT where supported
-- implement sync and async runners for OpenVINO, ONNX Runtime, and TensorRT
-- record system metadata for every benchmark run
-- generate JSON, CSV, and Markdown reports
-- publish initial detection comparison results once the pipeline is validated
+NVIDIA GPU benchmarking requires a compatible host NVIDIA driver, Docker GPU access, and the NVIDIA Container Toolkit. Docker makes the software stack portable, but it does not remove host GPU driver requirements.

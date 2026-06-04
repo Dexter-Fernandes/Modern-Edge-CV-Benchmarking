@@ -1,0 +1,24 @@
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /workspace
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-pip libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+COPY configs ./configs
+
+RUN python3 -m pip install --upgrade pip \
+    && python3 -m pip install -e ".[gpu,vision]"
+
+# TensorRT adapter support is part of the GPU execution milestone.
+# The base image provides CUDA/cuDNN; TensorRT packaging will be pinned once
+# the engine-build path is implemented and tested on an NVIDIA host.
+ENTRYPOINT ["edgecvbench"]
+CMD ["--help"]

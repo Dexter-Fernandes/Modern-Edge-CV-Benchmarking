@@ -1,0 +1,128 @@
+# AGENTS.md
+
+This file gives Codex enough project context to work efficiently in a fresh chat. Prefer this file over restating the full project history.
+
+## Project
+
+Modern Edge CV Benchmarking is a Docker-first object detection benchmark for deployment-aware comparison of model/runtime/device combinations.
+
+V1 is detection-only. Configured models:
+
+- `YOLOv8n`
+- `YOLOv10n`
+- `RT-DETR-L`
+
+## Current State
+
+Implemented paths:
+
+- `YOLOv8n` ONNX Runtime CPU sync
+- `YOLOv8n` ONNX Runtime CPU async
+- `YOLOv8n` ONNX Runtime CUDA sync
+- `YOLOv8n` ONNX Runtime CUDA async
+- `YOLOv8n` OpenVINO CPU sync
+- `YOLOv8n` OpenVINO CPU async
+- `YOLOv8n` TensorRT CUDA sync
+- `YOLOv8n` TensorRT CUDA async
+
+Implemented infrastructure:
+
+- COCO val2017 data preparation/validation
+- model cache validation and opt-in export
+- COCO AP metrics
+- benchmark suite command
+- graceful skipped rows
+- ONNX Runtime CUDA provider availability detection
+- TensorRT CUDA availability detection
+- highlighted Markdown reports
+- runtime/library version fields in result rows
+- system metadata in `system.json`
+
+Detailed status lives in `docs/status.md`.
+The interview/learning narrative lives in `story.md`.
+
+## Repo Conventions
+
+- Follow existing CLI patterns in `src/edgecvbench/cli.py`.
+- Follow benchmark dispatch patterns in `src/edgecvbench/benchmark.py`.
+- Benchmark-suite orchestration lives in `src/edgecvbench/suite.py`.
+- Report and CSV/Markdown generation lives in `src/edgecvbench/reporting.py`.
+- Output directory naming/allocation lives in `src/edgecvbench/paths.py`.
+- Implemented benchmark path support lives in `src/edgecvbench/support.py`; new runtime/device paths should extend this registry.
+- Runtime adapters live in `src/edgecvbench/runtimes.py`.
+- Model artifact helpers live in `src/edgecvbench/models.py`.
+- System/library metadata lives in `src/edgecvbench/metadata.py`.
+- Tests are under `tests/` and use `unittest`.
+- Keep changes scoped to the current milestone.
+- Update `story.md` when a milestone changes the project narrative, such as a new runtime path, benchmark capability, architecture cleanup, or important methodology decision. Keep entries concise and interview-focused; do not update it for tiny mechanical edits.
+- Do not invent benchmark numbers.
+- Do not commit generated runtime data.
+
+Generated local state is ignored by git:
+
+- `data/`
+- `models/`
+- `outputs/`
+- `.tmp/`
+- `.venv/`
+
+## Output Naming
+
+Single benchmark runs:
+
+```text
+outputs/[model]-[runtime]-[device]-run-[XXX]
+```
+
+Suite runs:
+
+```text
+outputs/suite-run-[XXX]
+```
+
+Run numbers are zero-padded and increment from existing matching directories.
+
+## Standard Verification
+
+Use these checks after code changes:
+
+```bash
+MPLCONFIGDIR=.tmp/matplotlib .venv/bin/python -m unittest discover -s tests
+MPLCONFIGDIR=.tmp/matplotlib .venv/bin/python -m compileall src tests
+```
+
+Use `TMPDIR=.tmp` and `MPLCONFIGDIR=.tmp/matplotlib` for benchmark/export commands to keep temp/config writes inside the repo.
+
+## Current Suite Command
+
+```bash
+TMPDIR=.tmp MPLCONFIGDIR=.tmp/matplotlib .venv/bin/edgecvbench benchmark-suite \
+  --config configs/detection_v1.yaml \
+  --data-dir data \
+  --models-dir models \
+  --outputs-root outputs \
+  --max-images 100 \
+  --warmup-iterations 20 \
+  --measurement-iterations 100
+```
+
+The suite command should keep running when hardware, dependencies, artifacts, or implementation support are unavailable. Record those rows as `skipped` or `failed` with clear reasons.
+
+## Next Major Goal
+
+Run the full publishable COCO val2017 benchmark for the implemented `YOLOv8n` runtime matrix.
+
+Near-term requirements:
+
+- keep `benchmark-suite` from crashing on machines without GPU support
+- use the full COCO val2017 split
+- keep warmup/measurement settings consistent across rows
+- preserve recorded system metadata and runtime/library versions
+- update README/status docs only where needed
+- do not present smoke results as final publishable results
+
+## Good First Prompt In A New Chat
+
+```text
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: plan the full publishable COCO val2017 benchmark for YOLOv8n. Plan first, no code.
+```
