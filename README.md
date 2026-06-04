@@ -110,6 +110,10 @@ edgecvbench benchmark-suite \
 
 The suite command expands the config matrix, runs supported rows sequentially, and records unavailable or unimplemented rows as `skipped` with a reason instead of crashing the whole run.
 
+## Implementation Layout
+
+The CLI is intentionally thin: `reporting.py` owns CSV/Markdown reports, `suite.py` owns `benchmark-suite` orchestration, `paths.py` owns output directory allocation, and `support.py` owns the implemented benchmark path registry. Future CUDA support should extend the registry when those paths are implemented.
+
 ## Outputs
 
 Single benchmark runs use:

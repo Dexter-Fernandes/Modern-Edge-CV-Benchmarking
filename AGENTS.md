@@ -38,6 +38,10 @@ Detailed status lives in `docs/status.md`.
 
 - Follow existing CLI patterns in `src/edgecvbench/cli.py`.
 - Follow benchmark dispatch patterns in `src/edgecvbench/benchmark.py`.
+- Benchmark-suite orchestration lives in `src/edgecvbench/suite.py`.
+- Report and CSV/Markdown generation lives in `src/edgecvbench/reporting.py`.
+- Output directory naming/allocation lives in `src/edgecvbench/paths.py`.
+- Implemented benchmark path support lives in `src/edgecvbench/support.py`; CUDA paths should extend this registry when implemented.
 - Runtime adapters live in `src/edgecvbench/runtimes.py`.
 - Model artifact helpers live in `src/edgecvbench/models.py`.
 - System/library metadata lives in `src/edgecvbench/metadata.py`.

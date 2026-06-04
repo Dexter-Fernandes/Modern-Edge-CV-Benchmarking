@@ -43,6 +43,14 @@ Implemented benchmark infrastructure:
 - Markdown reports with highlighted best values:
   higher is better for AP and throughput; lower is better for latency; all-equal columns are not highlighted
 
+Current module ownership after cleanup:
+
+- `src/edgecvbench/cli.py` owns argument parsing and command dispatch.
+- `src/edgecvbench/reporting.py` owns `results.csv` writing, Markdown report generation, report value formatting, and best-value highlighting.
+- `src/edgecvbench/suite.py` owns `benchmark-suite` orchestration, including matrix filtering, suite preflight rows, dry-run/planned rows, failed rows, and suite artifact writing.
+- `src/edgecvbench/paths.py` owns output directory naming/allocation for single benchmark runs and suite runs.
+- `src/edgecvbench/support.py` owns the implemented benchmark path registry. CUDA support should extend this registry later when ONNX Runtime CUDA paths are implemented.
+
 ## V1 Models
 
 Configured v1 models:
