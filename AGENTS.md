@@ -110,18 +110,19 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Validate TensorRT on a TensorRT-capable host/container, then run the full `YOLOv8n` runtime matrix.
+Run the full publishable COCO val2017 benchmark for the implemented `YOLOv8n` runtime matrix.
 
 Near-term requirements:
 
 - keep `benchmark-suite` from crashing on machines without GPU support
-- record unavailable TensorRT/CUDA provider or GPU rows as skipped with clear reasons
-- validate TensorRT engine export and real TensorRT inference on compatible hardware
+- use the full COCO val2017 split
+- keep warmup/measurement settings consistent across rows
+- preserve recorded system metadata and runtime/library versions
 - update README/status docs only where needed
-- verify with unit tests and, if possible, a dry-run or smoke command
+- do not present smoke results as final publishable results
 
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md, docs/status.md, and story.md. Next milestone: validate TensorRT on a compatible host/container, then plan the full YOLOv8n runtime matrix run. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: plan the full publishable COCO val2017 benchmark for YOLOv8n. Plan first, no code.
 ```
