@@ -47,6 +47,12 @@ RESULT_FIELDS = [
     "iterations",
     "detections",
     "predictions_file",
+    "python_version",
+    "runtime_version",
+    "numpy_version",
+    "opencv_version",
+    "pycocotools_version",
+    "ultralytics_version",
 ]
 
 REPORT_MAX_COLUMNS = [

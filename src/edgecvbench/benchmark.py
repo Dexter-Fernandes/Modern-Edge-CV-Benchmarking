@@ -13,6 +13,7 @@ from typing import Any, Callable
 from .config import summarize_config
 from .detection import load_coco_image_records, postprocess_yolo_output, preprocess_image
 from .evaluation import EvaluationError, evaluate_coco_predictions
+from .metadata import collect_result_versions
 from .models import expected_artifact_path
 from .runtimes import OnnxRuntimeCpuAdapter, OpenVINOCPUAdapter, RuntimeAdapterError
 
@@ -252,6 +253,7 @@ def _run_yolov8n_cpu_detection(
         "detections": len(predictions),
         "predictions_file": str(predictions_path),
     }
+    row.update(collect_result_versions(runtime_plan.runtime))
 
     summary = summarize_config(config)
     summary.update({"matrix_rows": 1, "planned_rows": 1, "skipped_rows": 0})

@@ -222,6 +222,12 @@ class CliWorkflowTest(unittest.TestCase):
                             "iterations": 1,
                             "detections": 1,
                             "predictions_file": str(output_dir / "predictions.coco.json"),
+                            "python_version": "3.test",
+                            "runtime_version": "runtime.test",
+                            "numpy_version": "numpy.test",
+                            "opencv_version": "opencv.test",
+                            "pycocotools_version": "coco.test",
+                            "ultralytics_version": "ultra.test",
                         }
                     ],
                 }
@@ -275,6 +281,8 @@ class CliWorkflowTest(unittest.TestCase):
                 results["results"][0]["run_output_dir"],
                 str(outputs_root / "yolov8n-onnxruntime-cpu-run-001"),
             )
+            self.assertEqual(results["results"][0]["runtime_version"], "runtime.test")
+            self.assertEqual(results["results"][0]["numpy_version"], "numpy.test")
 
             with (suite_dir / "report.md").open("r", encoding="utf-8") as handle:
                 report = handle.read()

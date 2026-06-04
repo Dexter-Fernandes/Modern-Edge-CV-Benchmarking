@@ -68,6 +68,11 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
             self.assertEqual(row["evaluation_images"], 1)
             self.assertEqual(row["detections"], 1)
             self.assertEqual(row["AP"], 1.0)
+            self.assertIn("python_version", row)
+            self.assertIn("runtime_version", row)
+            self.assertIn("numpy_version", row)
+            self.assertIn("opencv_version", row)
+            self.assertIn("pycocotools_version", row)
             self.assertGreater(row["latency_mean_ms"], 0)
             self.assertTrue((output_dir / "predictions.coco.json").exists())
 

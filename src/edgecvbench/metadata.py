@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
+from importlib import metadata
 from typing import Any
 
 
@@ -22,9 +23,62 @@ def collect_system_metadata() -> dict[str, Any]:
             "machine": platform.machine(),
             "processor": platform.processor(),
         },
+        "libraries": collect_library_versions(),
         "docker": _docker_version(),
         "nvidia": _nvidia_metadata(),
     }
+
+
+def collect_library_versions() -> dict[str, str]:
+    return {
+        "numpy": _package_version("numpy"),
+        "opencv": _opencv_version(),
+        "onnxruntime": _package_version("onnxruntime"),
+        "openvino": _openvino_version(),
+        "pycocotools": _package_version("pycocotools"),
+        "ultralytics": _package_version("ultralytics"),
+    }
+
+
+def collect_result_versions(runtime: str) -> dict[str, str]:
+    libraries = collect_library_versions()
+    runtime_version = {
+        "onnxruntime": libraries["onnxruntime"],
+        "openvino": libraries["openvino"],
+        "tensorrt": _package_version("tensorrt"),
+    }.get(runtime, "unknown")
+
+    return {
+        "python_version": sys.version.split()[0],
+        "runtime_version": runtime_version,
+        "numpy_version": libraries["numpy"],
+        "opencv_version": libraries["opencv"],
+        "pycocotools_version": libraries["pycocotools"],
+        "ultralytics_version": libraries["ultralytics"],
+    }
+
+
+def _package_version(package_name: str) -> str:
+    try:
+        return metadata.version(package_name)
+    except metadata.PackageNotFoundError:
+        return "not_installed"
+
+
+def _opencv_version() -> str:
+    try:
+        import cv2
+    except ImportError:
+        return "not_installed"
+    return str(cv2.__version__)
+
+
+def _openvino_version() -> str:
+    try:
+        import openvino as ov
+    except ImportError:
+        return "not_installed"
+    return str(ov.__version__)
 
 
 def _docker_version() -> dict[str, Any]:
@@ -83,4 +137,3 @@ def write_metadata(path: str, metadata: dict[str, Any]) -> None:
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(metadata, handle, indent=2)
         handle.write("\n")
-

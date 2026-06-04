@@ -289,6 +289,8 @@ Each benchmark run is expected to produce:
 
 Suite runs produce the same `results.json`, `results.csv`, `report.md`, and `system.json` files at the suite level. Individual completed benchmark rows also produce their own run directories and prediction files.
 
+Completed result rows include runtime and library version fields such as `python_version`, `runtime_version`, `numpy_version`, `opencv_version`, `pycocotools_version`, and `ultralytics_version`. This keeps key reproducibility details visible in `results.json` and `results.csv`, not only in `system.json`.
+
 The final report should make it easy to compare:
 
 - model versus model
@@ -297,6 +299,37 @@ The final report should make it easy to compare:
 - synchronous versus asynchronous inference
 - accuracy versus latency and throughput
 - export success versus deployment friction
+
+## YOLOv8n Completion Goals
+
+The `YOLOv8n` CPU benchmark paths are implemented and currently cover:
+
+- ONNX Runtime CPU sync
+- ONNX Runtime CPU async
+- OpenVINO CPU sync
+- OpenVINO CPU async
+- COCO AP metrics
+- latency and throughput reporting
+- suite-level execution
+- graceful skipped rows
+- highlighted report tables
+
+Remaining `YOLOv8n` goals:
+
+- ONNX Runtime CUDA sync
+- ONNX Runtime CUDA async
+- TensorRT CUDA sync
+- TensorRT CUDA async
+- TensorRT engine export and validation
+- GPU hardware and dependency detection instead of generic skip messages
+- Docker GPU execution validation
+- a full publishable COCO val2017 benchmark run with consistent settings
+
+Optional `YOLOv8n` polish:
+
+- group reports so skipped rows do not visually dominate completed rows
+- document the report highlighting policy for higher-is-better and lower-is-better columns
+- add model artifact sizes to result rows
 
 ## V1 Execution Plan
 
