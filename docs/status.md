@@ -125,6 +125,8 @@ Async execution can improve throughput by keeping a runtime busy with multiple i
 
 Smoke runs are useful for validating the pipeline, but they should not be presented as final benchmark results. Publishable results should use a consistent protocol, preferably full COCO val2017, matching warmup/measurement settings, and recorded system metadata.
 
+Latest 100-image `YOLOv8n` runtime validation summary: [YOLOv8n Validation Results](yolov8n-validation-results.md).
+
 ## Remaining YOLOv8n Goals
 
 High-priority:
