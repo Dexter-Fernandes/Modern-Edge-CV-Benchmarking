@@ -29,6 +29,63 @@ class OnnxRuntimeCpuAdapter:
         return self.session.run(None, {self.input_name: input_tensor})
 
 
+class OnnxRuntimeCudaAdapter:
+    def __init__(self, model_path: str | Path) -> None:
+        try:
+            import onnxruntime as ort
+        except ImportError as exc:
+            raise RuntimeAdapterError(
+                "ONNX Runtime GPU support is required for the ONNX Runtime CUDA path. "
+                'Install the GPU extras with: pip install -e ".[gpu,vision]"'
+            ) from exc
+
+        self.model_path = Path(model_path)
+        if not self.model_path.exists():
+            raise RuntimeAdapterError(f"Missing ONNX model artifact: {self.model_path}")
+
+        unavailable_reason = onnxruntime_cuda_unavailable_reason(ort)
+        if unavailable_reason is not None:
+            raise RuntimeAdapterError(unavailable_reason)
+
+        try:
+            self.session = ort.InferenceSession(str(self.model_path), providers=["CUDAExecutionProvider"])
+        except Exception as exc:  # pragma: no cover - depends on host CUDA/driver state
+            raise RuntimeAdapterError(
+                "ONNX Runtime CUDA Execution Provider could not initialize. "
+                "Check NVIDIA driver, CUDA runtime, and container GPU access."
+            ) from exc
+
+        active_providers = set(self.session.get_providers())
+        if "CUDAExecutionProvider" not in active_providers:
+            raise RuntimeAdapterError(
+                "ONNX Runtime session did not activate CUDAExecutionProvider. "
+                f"Active providers: {', '.join(self.session.get_providers()) or 'none'}."
+            )
+        self.input_name = self.session.get_inputs()[0].name
+
+    def infer(self, input_tensor: Any) -> list[Any]:
+        return self.session.run(None, {self.input_name: input_tensor})
+
+
+def onnxruntime_cuda_unavailable_reason(ort: Any | None = None) -> str | None:
+    if ort is None:
+        try:
+            import onnxruntime as ort
+        except ImportError:
+            return (
+                "ONNX Runtime GPU support is required for the ONNX Runtime CUDA path. "
+                'Install the GPU extras with: pip install -e ".[gpu,vision]"'
+            )
+
+    providers = set(ort.get_available_providers())
+    if "CUDAExecutionProvider" not in providers:
+        return (
+            "ONNX Runtime CUDA Execution Provider is unavailable. "
+            "Install onnxruntime-gpu and ensure NVIDIA/CUDA runtime access is available."
+        )
+    return None
+
+
 class OpenVINOCPUAdapter:
     def __init__(self, model_path: str | Path) -> None:
         try:

@@ -18,6 +18,8 @@ Implemented paths:
 
 - `YOLOv8n` ONNX Runtime CPU sync
 - `YOLOv8n` ONNX Runtime CPU async
+- `YOLOv8n` ONNX Runtime CUDA sync
+- `YOLOv8n` ONNX Runtime CUDA async
 - `YOLOv8n` OpenVINO CPU sync
 - `YOLOv8n` OpenVINO CPU async
 
@@ -28,6 +30,7 @@ Implemented infrastructure:
 - COCO AP metrics
 - benchmark suite command
 - graceful skipped rows
+- ONNX Runtime CUDA provider availability detection
 - highlighted Markdown reports
 - runtime/library version fields in result rows
 - system metadata in `system.json`
@@ -102,19 +105,18 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Implement ONNX Runtime CUDA sync/async for `YOLOv8n`.
+Validate ONNX Runtime CUDA on a GPU-capable host/container, then continue the `YOLOv8n` GPU runtime matrix with TensorRT.
 
-Requirements:
+Near-term requirements:
 
-- add a CUDA runtime adapter or adapter option consistent with current runtime patterns
-- detect unavailable CUDA/NVIDIA GPU/ONNX Runtime CUDA provider gracefully
 - keep `benchmark-suite` from crashing on machines without GPU support
-- add focused tests
+- record unavailable CUDA provider/GPU rows as skipped with clear reasons
+- add TensorRT export and inference paths when moving beyond ONNX Runtime CUDA
 - update README/status docs only where needed
 - verify with unit tests and, if possible, a dry-run or smoke command
 
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md and docs/status.md. Next milestone: ONNX Runtime CUDA sync/async for YOLOv8n. Plan first, no code.
+Read AGENTS.md and docs/status.md. Next milestone: validate ONNX Runtime CUDA on a GPU-capable host/container, then plan TensorRT. Plan first, no code.
 ```

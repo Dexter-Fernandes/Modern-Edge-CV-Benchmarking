@@ -16,6 +16,8 @@ IMPLEMENTED_BENCHMARK_PATHS = frozenset(
     {
         BenchmarkPath("yolov8n", "onnxruntime", "cpu", "sync"),
         BenchmarkPath("yolov8n", "onnxruntime", "cpu", "async"),
+        BenchmarkPath("yolov8n", "onnxruntime", "cuda", "sync"),
+        BenchmarkPath("yolov8n", "onnxruntime", "cuda", "async"),
         BenchmarkPath("yolov8n", "openvino", "cpu", "sync"),
         BenchmarkPath("yolov8n", "openvino", "cpu", "async"),
     }
@@ -25,6 +27,8 @@ IMPLEMENTED_PATHS_MESSAGE = (
     "Implemented benchmark paths: "
     "--model yolov8n --runtime onnxruntime --device cpu --mode sync, "
     "--model yolov8n --runtime onnxruntime --device cpu --mode async, "
+    "--model yolov8n --runtime onnxruntime --device cuda --mode sync, "
+    "--model yolov8n --runtime onnxruntime --device cuda --mode async, "
     "--model yolov8n --runtime openvino --device cpu --mode sync, "
     "or --model yolov8n --runtime openvino --device cpu --mode async"
 )

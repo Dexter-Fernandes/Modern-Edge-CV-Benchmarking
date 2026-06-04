@@ -15,10 +15,12 @@ Current focus:
 
 ## Implemented
 
-Current `YOLOv8n` CPU paths:
+Current `YOLOv8n` paths:
 
 - ONNX Runtime CPU sync
 - ONNX Runtime CPU async
+- ONNX Runtime CUDA sync, with graceful CUDA provider availability detection
+- ONNX Runtime CUDA async, with threaded async execution matching ONNX Runtime CPU async behavior
 - OpenVINO CPU sync
 - OpenVINO CPU async via `AsyncInferQueue`
 
@@ -66,7 +68,7 @@ Only `YOLOv8n` has implemented inference paths right now. `YOLOv10n` and `RT-DET
 | Runtime | CPU | NVIDIA GPU | Sync | Async |
 | --- | --- | --- | --- | --- |
 | OpenVINO | Implemented for `YOLOv8n` | Not v1 target | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
-| ONNX Runtime | Implemented for `YOLOv8n` | Planned via CUDA Execution Provider | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` on CPU |
+| ONNX Runtime | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` via CUDA Execution Provider | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
 | TensorRT | Not applicable | Planned | Planned | Planned |
 
 ## Core Commands
@@ -125,10 +127,7 @@ Smoke runs are useful for validating the pipeline, but they should not be presen
 
 High-priority:
 
-- ONNX Runtime CUDA sync
-- ONNX Runtime CUDA async
-- GPU hardware and dependency detection instead of generic skip messages
-- Docker GPU execution validation
+- GPU execution validation for ONNX Runtime CUDA on a GPU-capable host/container
 - TensorRT engine export and validation
 - TensorRT CUDA sync
 - TensorRT CUDA async

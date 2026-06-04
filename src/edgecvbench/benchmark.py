@@ -15,8 +15,18 @@ from .detection import load_coco_image_records, postprocess_yolo_output, preproc
 from .evaluation import EvaluationError, evaluate_coco_predictions
 from .metadata import collect_result_versions
 from .models import expected_artifact_path
-from .runtimes import OnnxRuntimeCpuAdapter, OpenVINOCPUAdapter, RuntimeAdapterError
-from .support import IMPLEMENTED_PATHS_MESSAGE, benchmark_path_from_selection, implemented_modes, is_implemented_path
+from .runtimes import (
+    OnnxRuntimeCpuAdapter,
+    OnnxRuntimeCudaAdapter,
+    OpenVINOCPUAdapter,
+    RuntimeAdapterError,
+)
+from .support import (
+    IMPLEMENTED_PATHS_MESSAGE,
+    benchmark_path_from_selection,
+    implemented_modes,
+    is_implemented_path,
+)
 
 
 class BenchmarkError(ValueError):
@@ -55,6 +65,7 @@ class AsyncRequestState:
 class RuntimePlan:
     runtime: str
     display_name: str
+    device: str
     artifact: str
     adapter_factory: Callable[[Path], Any]
     modes: set[str]
@@ -224,7 +235,7 @@ def _run_yolov8n_cpu_detection(
     row = {
         "model": "yolov8n",
         "runtime": runtime_plan.runtime,
-        "device": "cpu",
+        "device": runtime_plan.device,
         "mode": mode,
         "concurrency": concurrency,
         "artifact": runtime_plan.artifact,
@@ -260,7 +271,7 @@ def _run_yolov8n_cpu_detection(
             "kind": "benchmark",
             "created_at": datetime.now(timezone.utc).isoformat(),
             "note": (
-                f"YOLOv8n {runtime_plan.display_name} CPU {mode} inference"
+                f"YOLOv8n {runtime_plan.display_name} {runtime_plan.device.upper()} {mode} inference"
                 f" at concurrency {concurrency}."
             ),
         },
@@ -284,11 +295,13 @@ def _first_result_per_image(
 
 def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
     if selection.runtime == "onnxruntime":
+        adapter_factory = OnnxRuntimeCudaAdapter if selection.device == "cuda" else OnnxRuntimeCpuAdapter
         return RuntimePlan(
             runtime="onnxruntime",
             display_name="ONNX Runtime",
+            device=selection.device,
             artifact="onnx",
-            adapter_factory=OnnxRuntimeCpuAdapter,
+            adapter_factory=adapter_factory,
             modes=implemented_modes(selection.model, selection.runtime, selection.device),
             async_strategy="threaded",
         )
@@ -296,6 +309,7 @@ def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
         return RuntimePlan(
             runtime="openvino",
             display_name="OpenVINO",
+            device=selection.device,
             artifact="openvino",
             adapter_factory=OpenVINOCPUAdapter,
             modes=implemented_modes(selection.model, selection.runtime, selection.device),

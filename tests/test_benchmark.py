@@ -128,6 +128,88 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
                 predictions = json.load(handle)
             self.assertEqual(len(predictions), 1)
 
+    def test_yolov8n_onnxruntime_cuda_sync_with_fake_session(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            output_dir = root / "outputs"
+            _write_fake_coco_sample(data_dir)
+            model = config["models"][0]
+            artifact_path = expected_artifact_path(models_dir, model, "onnx")
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_bytes(b"fake-onnx")
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=output_dir,
+                selection=BenchmarkSelection("yolov8n", "onnxruntime", "cuda", "sync"),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=2,
+                session_factory=FakeRuntimeAdapter,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["runtime"], "onnxruntime")
+            self.assertEqual(row["device"], "cuda")
+            self.assertEqual(row["artifact"], "onnx")
+            self.assertEqual(row["mode"], "sync")
+            self.assertEqual(row["concurrency"], 1)
+            self.assertEqual(row["iterations"], 2)
+            self.assertEqual(row["evaluation_images"], 1)
+            self.assertEqual(row["detections"], 1)
+            self.assertEqual(row["AP"], 1.0)
+
+    def test_yolov8n_onnxruntime_cuda_async_with_fake_session(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            output_dir = root / "outputs"
+            _write_fake_coco_sample(data_dir)
+            model = config["models"][0]
+            artifact_path = expected_artifact_path(models_dir, model, "onnx")
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_bytes(b"fake-onnx")
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=output_dir,
+                selection=BenchmarkSelection(
+                    "yolov8n",
+                    "onnxruntime",
+                    "cuda",
+                    "async",
+                    concurrency=2,
+                ),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=4,
+                session_factory=FakeRuntimeAdapter,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["runtime"], "onnxruntime")
+            self.assertEqual(row["device"], "cuda")
+            self.assertEqual(row["mode"], "async")
+            self.assertEqual(row["concurrency"], 2)
+            self.assertEqual(row["iterations"], 4)
+            self.assertEqual(row["evaluation_images"], 1)
+            self.assertEqual(row["detections"], 1)
+            self.assertEqual(row["AP50"], 1.0)
+            self.assertGreater(row["throughput_fps"], 0)
+
     def test_yolov8n_openvino_cpu_sync_with_fake_session(self) -> None:
         config = load_config(ROOT / "configs" / "detection_v1.yaml")
 

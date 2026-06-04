@@ -17,6 +17,8 @@ class SupportRegistryTest(unittest.TestCase):
                 {
                     BenchmarkPath("yolov8n", "onnxruntime", "cpu", "sync"),
                     BenchmarkPath("yolov8n", "onnxruntime", "cpu", "async"),
+                    BenchmarkPath("yolov8n", "onnxruntime", "cuda", "sync"),
+                    BenchmarkPath("yolov8n", "onnxruntime", "cuda", "async"),
                     BenchmarkPath("yolov8n", "openvino", "cpu", "sync"),
                     BenchmarkPath("yolov8n", "openvino", "cpu", "async"),
                 }
@@ -26,11 +28,12 @@ class SupportRegistryTest(unittest.TestCase):
     def test_implemented_modes_are_registered_by_model_runtime_device(self) -> None:
         self.assertEqual(implemented_modes("yolov8n", "onnxruntime", "cpu"), {"sync", "async"})
         self.assertEqual(implemented_modes("yolov8n", "openvino", "cpu"), {"sync", "async"})
-        self.assertEqual(implemented_modes("yolov8n", "onnxruntime", "cuda"), set())
+        self.assertEqual(implemented_modes("yolov8n", "onnxruntime", "cuda"), {"sync", "async"})
 
     def test_is_implemented_path_checks_full_path(self) -> None:
         self.assertTrue(is_implemented_path(BenchmarkPath("yolov8n", "onnxruntime", "cpu", "sync")))
-        self.assertFalse(is_implemented_path(BenchmarkPath("yolov8n", "onnxruntime", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("yolov8n", "onnxruntime", "cuda", "sync")))
+        self.assertFalse(is_implemented_path(BenchmarkPath("yolov8n", "openvino", "cuda", "sync")))
 
     def test_suite_unsupported_reason_preserves_current_skip_reasons(self) -> None:
         self.assertIsNone(
@@ -38,11 +41,10 @@ class SupportRegistryTest(unittest.TestCase):
                 {"model": "yolov8n", "runtime": "onnxruntime", "device": "cpu", "mode": "sync"}
             )
         )
-        self.assertIn(
-            "CUDA/NVIDIA GPU",
+        self.assertIsNone(
             suite_unsupported_reason(
                 {"model": "yolov8n", "runtime": "onnxruntime", "device": "cuda", "mode": "sync"}
-            ),
+            )
         )
         self.assertEqual(
             suite_unsupported_reason(
