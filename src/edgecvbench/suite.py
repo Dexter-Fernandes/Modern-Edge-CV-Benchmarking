@@ -8,6 +8,7 @@ from typing import Any, Callable
 from .benchmark import BenchmarkError, BenchmarkSelection
 from .config import expand_benchmark_matrix, summarize_config
 from .models import expected_artifact_path
+from .paths import next_suite_dir, next_suite_run_dir
 from .reporting import RESULT_FIELDS, write_markdown_report, write_results_csv
 
 
@@ -176,45 +177,6 @@ def selection_from_row(row: dict[str, Any]) -> BenchmarkSelection:
         mode=row["mode"],
         concurrency=int(row["concurrency"]),
     )
-
-
-def next_run_dir(outputs_root: Path, selection: BenchmarkSelection) -> Path:
-    prefix = f"{selection.model}-{selection.runtime}-{selection.device}-run-"
-    latest = 0
-    if outputs_root.exists():
-        for child in outputs_root.iterdir():
-            if not child.is_dir() or not child.name.startswith(prefix):
-                continue
-            suffix = child.name[len(prefix) :]
-            if suffix.isdigit():
-                latest = max(latest, int(suffix))
-    return outputs_root / f"{prefix}{latest + 1:03d}"
-
-
-def next_suite_run_dir(
-    outputs_root: Path,
-    selection: BenchmarkSelection,
-    reserved_run_dirs: set[Path],
-) -> Path:
-    candidate = next_run_dir(outputs_root, selection)
-    prefix = f"{selection.model}-{selection.runtime}-{selection.device}-run-"
-    while candidate in reserved_run_dirs:
-        suffix = candidate.name[len(prefix) :]
-        candidate = outputs_root / f"{prefix}{int(suffix) + 1:03d}"
-    return candidate
-
-
-def next_suite_dir(outputs_root: Path) -> Path:
-    prefix = "suite-run-"
-    latest = 0
-    if outputs_root.exists():
-        for child in outputs_root.iterdir():
-            if not child.is_dir() or not child.name.startswith(prefix):
-                continue
-            suffix = child.name[len(prefix) :]
-            if suffix.isdigit():
-                latest = max(latest, int(suffix))
-    return outputs_root / f"{prefix}{latest + 1:03d}"
 
 
 def filter_matrix(rows: list[dict[str, Any]], args: Any) -> list[dict[str, Any]]:

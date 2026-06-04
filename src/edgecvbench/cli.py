@@ -11,8 +11,9 @@ from .config import ConfigError, load_config, summarize_config
 from .data import DatasetError, prepare_dataset
 from .metadata import collect_system_metadata
 from .models import EXPORT_FORMATS, ModelError, prepare_models
+from .paths import next_run_dir
 from .reporting import write_markdown_report, write_results_csv
-from .suite import build_dry_run_results, next_run_dir, run_benchmark_suite
+from .suite import build_dry_run_results, run_benchmark_suite
 
 DEFAULT_MODEL = "yolov8n"
 DEFAULT_RUNTIME = "onnxruntime"
