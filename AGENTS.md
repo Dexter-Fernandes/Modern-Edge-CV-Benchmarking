@@ -1,0 +1,116 @@
+# AGENTS.md
+
+This file gives Codex enough project context to work efficiently in a fresh chat. Prefer this file over restating the full project history.
+
+## Project
+
+Modern Edge CV Benchmarking is a Docker-first object detection benchmark for deployment-aware comparison of model/runtime/device combinations.
+
+V1 is detection-only. Configured models:
+
+- `YOLOv8n`
+- `YOLOv10n`
+- `RT-DETR-L`
+
+## Current State
+
+Implemented paths:
+
+- `YOLOv8n` ONNX Runtime CPU sync
+- `YOLOv8n` ONNX Runtime CPU async
+- `YOLOv8n` OpenVINO CPU sync
+- `YOLOv8n` OpenVINO CPU async
+
+Implemented infrastructure:
+
+- COCO val2017 data preparation/validation
+- model cache validation and opt-in export
+- COCO AP metrics
+- benchmark suite command
+- graceful skipped rows
+- highlighted Markdown reports
+- runtime/library version fields in result rows
+- system metadata in `system.json`
+
+Detailed status lives in `docs/status.md`.
+
+## Repo Conventions
+
+- Follow existing CLI patterns in `src/edgecvbench/cli.py`.
+- Follow benchmark dispatch patterns in `src/edgecvbench/benchmark.py`.
+- Runtime adapters live in `src/edgecvbench/runtimes.py`.
+- Model artifact helpers live in `src/edgecvbench/models.py`.
+- System/library metadata lives in `src/edgecvbench/metadata.py`.
+- Tests are under `tests/` and use `unittest`.
+- Keep changes scoped to the current milestone.
+- Do not invent benchmark numbers.
+- Do not commit generated runtime data.
+
+Generated local state is ignored by git:
+
+- `data/`
+- `models/`
+- `outputs/`
+- `.tmp/`
+- `.venv/`
+
+## Output Naming
+
+Single benchmark runs:
+
+```text
+outputs/[model]-[runtime]-[device]-run-[XXX]
+```
+
+Suite runs:
+
+```text
+outputs/suite-run-[XXX]
+```
+
+Run numbers are zero-padded and increment from existing matching directories.
+
+## Standard Verification
+
+Use these checks after code changes:
+
+```bash
+MPLCONFIGDIR=.tmp/matplotlib .venv/bin/python -m unittest discover -s tests
+MPLCONFIGDIR=.tmp/matplotlib .venv/bin/python -m compileall src tests
+```
+
+Use `TMPDIR=.tmp` and `MPLCONFIGDIR=.tmp/matplotlib` for benchmark/export commands to keep temp/config writes inside the repo.
+
+## Current Suite Command
+
+```bash
+TMPDIR=.tmp MPLCONFIGDIR=.tmp/matplotlib .venv/bin/edgecvbench benchmark-suite \
+  --config configs/detection_v1.yaml \
+  --data-dir data \
+  --models-dir models \
+  --outputs-root outputs \
+  --max-images 100 \
+  --warmup-iterations 20 \
+  --measurement-iterations 100
+```
+
+The suite command should keep running when hardware, dependencies, artifacts, or implementation support are unavailable. Record those rows as `skipped` or `failed` with clear reasons.
+
+## Next Major Goal
+
+Implement ONNX Runtime CUDA sync/async for `YOLOv8n`.
+
+Requirements:
+
+- add a CUDA runtime adapter or adapter option consistent with current runtime patterns
+- detect unavailable CUDA/NVIDIA GPU/ONNX Runtime CUDA provider gracefully
+- keep `benchmark-suite` from crashing on machines without GPU support
+- add focused tests
+- update README/status docs only where needed
+- verify with unit tests and, if possible, a dry-run or smoke command
+
+## Good First Prompt In A New Chat
+
+```text
+Read AGENTS.md and docs/status.md. Next milestone: ONNX Runtime CUDA sync/async for YOLOv8n. Plan first, no code.
+```

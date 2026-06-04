@@ -1,0 +1,149 @@
+# Project Status
+
+This document tracks the current implementation state for Modern Edge CV Benchmarking. It is intended for project handoff and planning. The public overview remains in [../README.md](../README.md).
+
+## Current Phase
+
+The project is in v1 development. It is not yet a completed benchmark and does not publish final benchmark results.
+
+Current focus:
+
+- complete the `YOLOv8n` deployment benchmark across CPU and NVIDIA GPU runtimes
+- keep the benchmark Docker-first and reproducible
+- run suites safely across machines with different hardware
+- record unsupported or unavailable combinations as skipped rows with clear reasons
+
+## Implemented
+
+Current `YOLOv8n` CPU paths:
+
+- ONNX Runtime CPU sync
+- ONNX Runtime CPU async
+- OpenVINO CPU sync
+- OpenVINO CPU async via `AsyncInferQueue`
+
+Implemented benchmark infrastructure:
+
+- Python package and CLI entrypoint
+- v1 detection config at `configs/detection_v1.yaml`
+- COCO val2017 validation/download support
+- model cache validation with opt-in weight download/export
+- ONNX and OpenVINO export support for `YOLOv8n`
+- COCO-format prediction output
+- COCO AP metrics: `AP`, `AP50`, `AP75`, `APs`, `APm`, `APl`
+- latency and throughput reporting
+- runtime/library version fields in result rows
+- system metadata in `system.json`
+- single-run output directories:
+  `outputs/[model]-[runtime]-[device]-run-[XXX]`
+- suite output directories:
+  `outputs/suite-run-[XXX]`
+- suite-level command that expands the config matrix
+- graceful skipped rows for unavailable hardware, missing artifacts, unsupported combinations, and unimplemented paths
+- Markdown reports with highlighted best values:
+  higher is better for AP and throughput; lower is better for latency; all-equal columns are not highlighted
+
+## V1 Models
+
+Configured v1 models:
+
+- `YOLOv8n`
+- `YOLOv10n`
+- `RT-DETR-L`
+
+Only `YOLOv8n` has implemented inference paths right now. `YOLOv10n` and `RT-DETR-L` are configured for future expansion.
+
+## Runtime Matrix Status
+
+| Runtime | CPU | NVIDIA GPU | Sync | Async |
+| --- | --- | --- | --- | --- |
+| OpenVINO | Implemented for `YOLOv8n` | Not v1 target | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
+| ONNX Runtime | Implemented for `YOLOv8n` | Planned via CUDA Execution Provider | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` on CPU |
+| TensorRT | Not applicable | Planned | Planned | Planned |
+
+## Core Commands
+
+Run tests:
+
+```bash
+MPLCONFIGDIR=.tmp/matplotlib .venv/bin/python -m unittest discover -s tests
+MPLCONFIGDIR=.tmp/matplotlib .venv/bin/python -m compileall src tests
+```
+
+Run the current suite:
+
+```bash
+TMPDIR=.tmp MPLCONFIGDIR=.tmp/matplotlib .venv/bin/edgecvbench benchmark-suite \
+  --config configs/detection_v1.yaml \
+  --data-dir data \
+  --models-dir models \
+  --outputs-root outputs \
+  --max-images 100 \
+  --warmup-iterations 20 \
+  --measurement-iterations 100
+```
+
+Quick suite smoke run:
+
+```bash
+TMPDIR=.tmp MPLCONFIGDIR=.tmp/matplotlib .venv/bin/edgecvbench benchmark-suite \
+  --config configs/detection_v1.yaml \
+  --data-dir data \
+  --models-dir models \
+  --outputs-root outputs \
+  --max-images 10 \
+  --warmup-iterations 2 \
+  --measurement-iterations 10
+```
+
+Regenerate a report from existing results:
+
+```bash
+TMPDIR=.tmp MPLCONFIGDIR=.tmp/matplotlib .venv/bin/edgecvbench report \
+  --results outputs/suite-run-004/results.json
+```
+
+## Measurement Notes
+
+Latency is the average time for one request to complete. It is reported in milliseconds per request and includes measured preprocessing, inference, and postprocessing work. Lower latency is better.
+
+Throughput is the number of completed requests per second. It is reported as frames per second. Higher throughput is better.
+
+Async execution can improve throughput by keeping a runtime busy with multiple in-flight requests, but per-request latency can increase because requests may wait inside the concurrent workload.
+
+Smoke runs are useful for validating the pipeline, but they should not be presented as final benchmark results. Publishable results should use a consistent protocol, preferably full COCO val2017, matching warmup/measurement settings, and recorded system metadata.
+
+## Remaining YOLOv8n Goals
+
+High-priority:
+
+- ONNX Runtime CUDA sync
+- ONNX Runtime CUDA async
+- GPU hardware and dependency detection instead of generic skip messages
+- Docker GPU execution validation
+- TensorRT engine export and validation
+- TensorRT CUDA sync
+- TensorRT CUDA async
+- full publishable COCO val2017 benchmark run with consistent settings
+
+Polish:
+
+- group reports so skipped rows do not visually dominate completed rows
+- document report highlighting policy in the public README
+- add model weight/artifact sizes to result rows
+
+## Broader V1 Goals
+
+After the `YOLOv8n` runtime matrix is complete:
+
+- add `YOLOv10n` weight download/export/inference paths
+- add `RT-DETR-L` weight download/export/inference paths
+- run the full v1 matrix
+- publish the first complete detection benchmark report
+
+## Known Constraints
+
+- Generated `data/`, `models/`, and `outputs/` contents are local runtime state and should not be committed.
+- NVIDIA GPU benchmarking depends on host NVIDIA drivers and container GPU access.
+- TensorRT support will depend on installed TensorRT libraries and compatible CUDA/NVIDIA hardware.
+- Docker improves software reproducibility but does not make hardware performance portable.
