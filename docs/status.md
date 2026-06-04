@@ -127,11 +127,12 @@ Smoke runs are useful for validating the pipeline, but they should not be presen
 
 Latest 100-image `YOLOv8n` runtime validation summary: [YOLOv8n Validation Results](yolov8n-validation-results.md).
 
+The 100-image validation run has already validated the implemented `YOLOv8n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The next major milestone is the full publishable COCO val2017 benchmark run.
+
 ## Remaining YOLOv8n Goals
 
 High-priority:
 
-- TensorRT engine export and real-hardware validation on a TensorRT-capable host/container
 - full publishable COCO val2017 benchmark run with consistent settings
 
 Polish:
