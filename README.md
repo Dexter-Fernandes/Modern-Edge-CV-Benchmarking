@@ -47,6 +47,14 @@ The benchmark will use COCO-style object detection evaluation so the report can 
 
 These metrics are important because edge deployments often care not only about overall AP, but also about whether small or distant objects remain detectable after export and runtime optimization.
 
+### Latency and Throughput
+
+Latency measures how long one inference request takes to finish. In this project, latency is reported in milliseconds per request and includes the measured preprocessing, inference, and postprocessing work. Lower latency is better when a deployment needs fast per-frame response.
+
+Throughput measures how many requests complete per second. In this project, throughput is reported as frames per second. Higher throughput is better when a deployment needs to process more images over time.
+
+Synchronous and asynchronous runs can show different tradeoffs. Async execution may improve throughput by keeping the runtime busy with multiple in-flight requests, but individual request latency can increase because requests may spend more time waiting inside the concurrent workload.
+
 ## Runtime Matrix
 
 The planned v1 benchmark matrix is:
@@ -256,6 +264,19 @@ edgecvbench report --results /outputs/yolov8n-onnxruntime-cpu-run-001/results.js
 
 The `benchmark --dry-run` path writes `results.json` and `system.json` without running inference. Real benchmark runs write COCO-format predictions and fill `AP`, `AP50`, `AP75`, `APs`, `APm`, and `APl` for the evaluated image subset. The `report` command turns `results.json` into `results.csv` and `report.md`.
 
+To run every configured row that is currently runnable on the host, use the suite command:
+
+```bash
+edgecvbench benchmark-suite \
+  --config configs/detection_v1.yaml \
+  --data-dir /data \
+  --models-dir /models \
+  --outputs-root /outputs \
+  --max-images 100
+```
+
+The suite command expands the benchmark matrix from the config, runs supported rows sequentially, and writes a combined suite report under `outputs/suite-run-[XXX]`. Rows that cannot run on the current machine are recorded as `skipped` with a reason, such as missing model artifacts, unavailable CUDA/NVIDIA GPU support, unsupported runtime/device combinations, or benchmark paths that have not been implemented yet. This keeps the suite usable as new models and runtimes are added.
+
 ## Expected Outputs
 
 Each benchmark run is expected to produce:
@@ -265,6 +286,8 @@ Each benchmark run is expected to produce:
 - `report.md`: human-readable comparison report
 - `system.json`: host, Docker, runtime, CPU, GPU, driver, and library metadata
 - `predictions.coco.json`: COCO-format detections used for AP evaluation
+
+Suite runs produce the same `results.json`, `results.csv`, `report.md`, and `system.json` files at the suite level. Individual completed benchmark rows also produce their own run directories and prediction files.
 
 The final report should make it easy to compare:
 
