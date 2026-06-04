@@ -33,7 +33,7 @@ def collect_library_versions() -> dict[str, str]:
     return {
         "numpy": _package_version("numpy"),
         "opencv": _opencv_version(),
-        "onnxruntime": _package_version("onnxruntime"),
+        "onnxruntime": _onnxruntime_version(),
         "openvino": _openvino_version(),
         "pycocotools": _package_version("pycocotools"),
         "ultralytics": _package_version("ultralytics"),
@@ -71,6 +71,14 @@ def _opencv_version() -> str:
     except ImportError:
         return "not_installed"
     return str(cv2.__version__)
+
+
+def _onnxruntime_version() -> str:
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return "not_installed"
+    return str(ort.__version__)
 
 
 def _openvino_version() -> str:

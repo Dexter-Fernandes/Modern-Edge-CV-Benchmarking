@@ -46,6 +46,7 @@ class OnnxRuntimeCudaAdapter:
         unavailable_reason = onnxruntime_cuda_unavailable_reason(ort)
         if unavailable_reason is not None:
             raise RuntimeAdapterError(unavailable_reason)
+        _preload_onnxruntime_cuda_dependencies(ort)
 
         try:
             self.session = ort.InferenceSession(str(self.model_path), providers=["CUDAExecutionProvider"])
@@ -84,6 +85,20 @@ def onnxruntime_cuda_unavailable_reason(ort: Any | None = None) -> str | None:
             "Install onnxruntime-gpu and ensure NVIDIA/CUDA runtime access is available."
         )
     return None
+
+
+def _preload_onnxruntime_cuda_dependencies(ort: Any) -> None:
+    preload_dlls = getattr(ort, "preload_dlls", None)
+    if preload_dlls is None:
+        return
+
+    try:
+        preload_dlls()
+    except Exception as exc:  # pragma: no cover - depends on local CUDA package state
+        raise RuntimeAdapterError(
+            "ONNX Runtime CUDA dependencies could not be preloaded. "
+            "Install CUDA 12 and cuDNN 9 runtime libraries, or install the NVIDIA CUDA pip packages."
+        ) from exc
 
 
 class OpenVINOCPUAdapter:
