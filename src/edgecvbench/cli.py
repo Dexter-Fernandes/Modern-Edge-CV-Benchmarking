@@ -3,16 +3,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .benchmark import BenchmarkError, BenchmarkSelection, run_benchmark
-from .config import ConfigError, expand_benchmark_matrix, load_config, summarize_config
+from .config import ConfigError, load_config, summarize_config
 from .data import DatasetError, prepare_dataset
 from .metadata import collect_system_metadata
-from .models import EXPORT_FORMATS, ModelError, expected_artifact_path, prepare_models
-from .reporting import RESULT_FIELDS, write_markdown_report, write_results_csv
+from .models import EXPORT_FORMATS, ModelError, prepare_models
+from .reporting import write_markdown_report, write_results_csv
+from .suite import build_dry_run_results, next_run_dir, run_benchmark_suite
 
 DEFAULT_MODEL = "yolov8n"
 DEFAULT_RUNTIME = "onnxruntime"
@@ -257,7 +257,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
         print(f"Wrote system metadata: {output_dir / 'system.json'}")
         return 0
 
-    results = _build_dry_run_results(config, args, output_dir)
+    results = build_dry_run_results(config, args, output_dir)
     _write_json(output_dir / "results.json", results)
     _write_json(output_dir / "system.json", collect_system_metadata())
     print(f"Wrote dry-run results: {output_dir / 'results.json'}")
@@ -267,81 +267,12 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
 
 def cmd_benchmark_suite(args: argparse.Namespace) -> int:
     config = load_config(args.config)
-    suite_dir = Path(args.output_dir) if args.output_dir else _next_suite_dir(Path(args.outputs_root))
-    suite_dir.mkdir(parents=True, exist_ok=True)
-    outputs_root = Path(args.outputs_root)
-    outputs_root.mkdir(parents=True, exist_ok=True)
-
-    rows = _filter_matrix(expand_benchmark_matrix(config), args)
-    results_rows = []
-    run_outputs = []
-    reserved_run_dirs: set[Path] = set()
-
-    for row in rows:
-        result_row = _suite_preflight_row(config, args, row)
-        if result_row is not None:
-            results_rows.append(result_row)
-            continue
-
-        selection = _selection_from_row(row)
-        output_dir = _next_suite_run_dir(outputs_root, selection, reserved_run_dirs)
-        reserved_run_dirs.add(output_dir)
-
-        if args.dry_run:
-            dry_row = _with_empty_metrics(row)
-            dry_row["status"] = "planned"
-            dry_row["reason"] = "dry run"
-            dry_row["run_output_dir"] = str(output_dir)
-            results_rows.append(dry_row)
-            run_outputs.append(str(output_dir))
-            continue
-
-        try:
-            run_results = run_benchmark(
-                config,
-                data_dir=args.data_dir,
-                models_dir=args.models_dir,
-                output_dir=output_dir,
-                selection=selection,
-                max_images=args.max_images,
-                warmup_iterations=args.warmup_iterations,
-                measurement_iterations=args.measurement_iterations,
-            )
-        except BenchmarkError as exc:
-            failed_row = _with_empty_metrics(row)
-            failed_row["status"] = "failed"
-            failed_row["reason"] = str(exc)
-            failed_row["run_output_dir"] = str(output_dir)
-            results_rows.append(failed_row)
-            continue
-
-        _write_json(output_dir / "results.json", run_results)
-        _write_json(output_dir / "system.json", collect_system_metadata())
-        run_row = run_results["results"][0]
-        run_row["run_output_dir"] = str(output_dir)
-        results_rows.append(run_row)
-        run_outputs.append(str(output_dir))
-
-    suite_results = {
-        "schema_version": 1,
-        "run": {
-            "kind": "benchmark_suite",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "config": str(args.config),
-            "data_dir": str(args.data_dir),
-            "models_dir": str(args.models_dir),
-            "output_dir": str(suite_dir),
-            "outputs_root": str(outputs_root),
-            "run_output_dirs": run_outputs,
-            "note": "Sequential benchmark suite. Unavailable or unsupported rows are recorded as skipped.",
-        },
-        "summary": _summarize_rows(config, results_rows),
-        "results": results_rows,
-    }
-    _write_json(suite_dir / "results.json", suite_results)
-    _write_json(suite_dir / "system.json", collect_system_metadata())
-    write_results_csv(suite_dir / "results.csv", results_rows)
-    write_markdown_report(suite_dir / "report.md", suite_results, results_rows)
+    suite_dir = run_benchmark_suite(
+        config,
+        args,
+        run_benchmark_func=run_benchmark,
+        collect_system_metadata_func=collect_system_metadata,
+    )
     print(f"Wrote suite results: {suite_dir / 'results.json'}")
     print(f"Wrote suite report artifacts to: {suite_dir}")
     return 0
@@ -369,88 +300,6 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
-def _build_dry_run_results(
-    config: dict[str, Any],
-    args: argparse.Namespace,
-    output_dir: Path,
-) -> dict[str, Any]:
-    rows = [_with_empty_metrics(row) for row in _filter_matrix(expand_benchmark_matrix(config), args)]
-    return {
-        "schema_version": 1,
-        "run": {
-            "kind": "dry_run",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "config": str(args.config),
-            "data_dir": str(args.data_dir),
-            "models_dir": str(args.models_dir),
-            "output_dir": str(output_dir),
-            "note": "No inference was executed and no accuracy or latency metrics were measured.",
-        },
-        "summary": _summarize_rows(config, rows),
-        "results": rows,
-    }
-
-
-def _with_empty_metrics(row: dict[str, Any]) -> dict[str, Any]:
-    result_row = {field: "" for field in RESULT_FIELDS}
-    result_row.update(row)
-    return result_row
-
-
-def _suite_preflight_row(
-    config: dict[str, Any],
-    args: argparse.Namespace,
-    row: dict[str, Any],
-) -> dict[str, Any] | None:
-    if row["status"] == "skipped":
-        return _skipped_suite_row(row, row["reason"])
-
-    model = _model_config(config, row["model"])
-    if model is None:
-        return _skipped_suite_row(row, "model is not present in config")
-
-    if row["device"] == "cuda":
-        return _skipped_suite_row(
-            row,
-            "CUDA/NVIDIA GPU benchmark path is not implemented or hardware is unavailable",
-        )
-
-    if row["model"] != "yolov8n":
-        return _skipped_suite_row(row, "benchmark path is not implemented for this model")
-
-    if row["runtime"] not in {"onnxruntime", "openvino"}:
-        return _skipped_suite_row(row, "benchmark path is not implemented for this runtime")
-
-    if row["device"] != "cpu":
-        return _skipped_suite_row(row, "benchmark path is not implemented for this device")
-
-    artifact_path = expected_artifact_path(args.models_dir, model, row["artifact"])
-    if not artifact_path.exists():
-        return _skipped_suite_row(
-            row,
-            f"missing artifact: {artifact_path}; run prepare-models --model {row['model']} --export {row['artifact']}",
-        )
-
-    return None
-
-
-def _skipped_suite_row(row: dict[str, Any], reason: str) -> dict[str, Any]:
-    result_row = _with_empty_metrics(row)
-    result_row["status"] = "skipped"
-    result_row["reason"] = reason
-    return result_row
-
-
-def _selection_from_row(row: dict[str, Any]) -> BenchmarkSelection:
-    return BenchmarkSelection(
-        model=row["model"],
-        runtime=row["runtime"],
-        device=row["device"],
-        mode=row["mode"],
-        concurrency=int(row["concurrency"]),
-    )
-
-
 def _benchmark_selection(args: argparse.Namespace) -> BenchmarkSelection:
     return BenchmarkSelection(
         model=args.model or DEFAULT_MODEL,
@@ -464,82 +313,7 @@ def _benchmark_selection(args: argparse.Namespace) -> BenchmarkSelection:
 def _resolve_output_dir(args: argparse.Namespace, selection: BenchmarkSelection) -> Path:
     if args.output_dir:
         return Path(args.output_dir)
-    return _next_run_dir(Path(args.outputs_root), selection)
-
-
-def _next_run_dir(outputs_root: Path, selection: BenchmarkSelection) -> Path:
-    prefix = f"{selection.model}-{selection.runtime}-{selection.device}-run-"
-    latest = 0
-    if outputs_root.exists():
-        for child in outputs_root.iterdir():
-            if not child.is_dir() or not child.name.startswith(prefix):
-                continue
-            suffix = child.name[len(prefix) :]
-            if suffix.isdigit():
-                latest = max(latest, int(suffix))
-    return outputs_root / f"{prefix}{latest + 1:03d}"
-
-
-def _next_suite_run_dir(
-    outputs_root: Path,
-    selection: BenchmarkSelection,
-    reserved_run_dirs: set[Path],
-) -> Path:
-    candidate = _next_run_dir(outputs_root, selection)
-    prefix = f"{selection.model}-{selection.runtime}-{selection.device}-run-"
-    while candidate in reserved_run_dirs:
-        suffix = candidate.name[len(prefix) :]
-        candidate = outputs_root / f"{prefix}{int(suffix) + 1:03d}"
-    return candidate
-
-
-def _next_suite_dir(outputs_root: Path) -> Path:
-    prefix = "suite-run-"
-    latest = 0
-    if outputs_root.exists():
-        for child in outputs_root.iterdir():
-            if not child.is_dir() or not child.name.startswith(prefix):
-                continue
-            suffix = child.name[len(prefix) :]
-            if suffix.isdigit():
-                latest = max(latest, int(suffix))
-    return outputs_root / f"{prefix}{latest + 1:03d}"
-
-
-def _filter_matrix(rows: list[dict[str, Any]], args: argparse.Namespace) -> list[dict[str, Any]]:
-    filters = {
-        "model": args.model,
-        "runtime": args.runtime,
-        "device": args.device,
-        "mode": args.mode,
-        "concurrency": args.concurrency,
-    }
-    filtered = rows
-    for key, value in filters.items():
-        if value is not None:
-            filtered = [row for row in filtered if row[key] == value]
-    return filtered
-
-
-def _summarize_rows(config: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
-    summary = summarize_config(config)
-    summary.update(
-        {
-            "matrix_rows": len(rows),
-            "planned_rows": sum(row["status"] == "planned" for row in rows),
-            "completed_rows": sum(row["status"] == "completed" for row in rows),
-            "skipped_rows": sum(row["status"] == "skipped" for row in rows),
-            "failed_rows": sum(row["status"] == "failed" for row in rows),
-        }
-    )
-    return summary
-
-
-def _model_config(config: dict[str, Any], model_id: str) -> dict[str, Any] | None:
-    for model in config["models"]:
-        if model["id"] == model_id:
-            return model
-    return None
+    return next_run_dir(Path(args.outputs_root), selection)
 
 
 def main(argv: list[str] | None = None) -> int:
