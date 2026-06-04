@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import sys
 from datetime import datetime, timezone
@@ -13,60 +12,12 @@ from .config import ConfigError, expand_benchmark_matrix, load_config, summarize
 from .data import DatasetError, prepare_dataset
 from .metadata import collect_system_metadata
 from .models import EXPORT_FORMATS, ModelError, expected_artifact_path, prepare_models
+from .reporting import RESULT_FIELDS, write_markdown_report, write_results_csv
 
 DEFAULT_MODEL = "yolov8n"
 DEFAULT_RUNTIME = "onnxruntime"
 DEFAULT_DEVICE = "cpu"
 DEFAULT_MODE = "sync"
-
-RESULT_FIELDS = [
-    "model",
-    "runtime",
-    "device",
-    "mode",
-    "concurrency",
-    "artifact",
-    "status",
-    "reason",
-    "AP",
-    "AP50",
-    "AP75",
-    "APs",
-    "APm",
-    "APl",
-    "latency_mean_ms",
-    "latency_median_ms",
-    "latency_p95_ms",
-    "latency_p99_ms",
-    "throughput_fps",
-    "preprocess_mean_ms",
-    "inference_mean_ms",
-    "postprocess_mean_ms",
-    "images_loaded",
-    "evaluation_images",
-    "iterations",
-    "detections",
-    "predictions_file",
-    "python_version",
-    "runtime_version",
-    "numpy_version",
-    "opencv_version",
-    "pycocotools_version",
-    "ultralytics_version",
-]
-
-REPORT_MAX_COLUMNS = [
-    "AP",
-    "AP50",
-    "AP75",
-    "APs",
-    "APm",
-    "APl",
-    "throughput_fps",
-]
-REPORT_MIN_COLUMNS = [
-    "latency_mean_ms",
-]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -389,8 +340,8 @@ def cmd_benchmark_suite(args: argparse.Namespace) -> int:
     }
     _write_json(suite_dir / "results.json", suite_results)
     _write_json(suite_dir / "system.json", collect_system_metadata())
-    _write_csv(suite_dir / "results.csv", results_rows)
-    _write_markdown(suite_dir / "report.md", suite_results, results_rows)
+    write_results_csv(suite_dir / "results.csv", results_rows)
+    write_markdown_report(suite_dir / "report.md", suite_results, results_rows)
     print(f"Wrote suite results: {suite_dir / 'results.json'}")
     print(f"Wrote suite report artifacts to: {suite_dir}")
     return 0
@@ -412,8 +363,8 @@ def cmd_report(args: argparse.Namespace) -> int:
 
     output_dir = Path(args.output_dir) if args.output_dir else results_path.parent
     output_dir.mkdir(parents=True, exist_ok=True)
-    _write_csv(output_dir / "results.csv", rows)
-    _write_markdown(output_dir / "report.md", results, rows)
+    write_results_csv(output_dir / "results.csv", rows)
+    write_markdown_report(output_dir / "report.md", results, rows)
     print(f"Wrote report artifacts to: {output_dir}")
     return 0
 
@@ -621,96 +572,3 @@ def _write_json(path: Path, payload: Any) -> None:
     with path.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2)
         handle.write("\n")
-
-
-def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
-    extra_fields = sorted({key for row in rows for key in row if key not in RESULT_FIELDS})
-    fieldnames = RESULT_FIELDS + extra_fields
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def _write_markdown(path: Path, results: dict[str, Any], rows: list[dict[str, Any]]) -> None:
-    summary = results.get("summary", {})
-    run = results.get("run", {})
-    column_maxima = _report_column_extrema(rows, REPORT_MAX_COLUMNS, max)
-    column_minima = _report_column_extrema(rows, REPORT_MIN_COLUMNS, min)
-    with path.open("w", encoding="utf-8") as handle:
-        handle.write("# Edge CV Benchmark Report\n\n")
-        handle.write("This report was generated from benchmark results JSON.\n\n")
-        if run.get("kind") == "dry_run":
-            handle.write("> Dry run only: no inference, accuracy, or latency metrics were measured.\n\n")
-        handle.write("## Summary\n\n")
-        handle.write(f"- Models: {summary.get('model_count', 'unknown')}\n")
-        handle.write(f"- Runtimes: {summary.get('runtime_count', 'unknown')}\n")
-        handle.write(f"- Matrix rows: {summary.get('matrix_rows', len(rows))}\n")
-        handle.write(f"- Planned rows: {summary.get('planned_rows', 'unknown')}\n")
-        handle.write(f"- Completed rows: {summary.get('completed_rows', 'unknown')}\n")
-        handle.write(f"- Skipped rows: {summary.get('skipped_rows', 'unknown')}\n")
-        handle.write(f"- Failed rows: {summary.get('failed_rows', 'unknown')}\n\n")
-        handle.write("## Results\n\n")
-        handle.write(
-            "| Model | Runtime | Device | Mode | Concurrency | Status | AP | AP50 | AP75 | APs | APm | APl | Latency mean ms | Throughput FPS |\n"
-        )
-        handle.write("| --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
-        for row in rows:
-            handle.write(
-                "| {model} | {runtime} | {device} | {mode} | {concurrency} | {status} | {ap} | {ap50} | {ap75} | {aps} | {apm} | {apl} | {latency} | {throughput} |\n".format(
-                    model=row.get("model", ""),
-                    runtime=row.get("runtime", ""),
-                    device=row.get("device", ""),
-                    mode=row.get("mode", ""),
-                    concurrency=row.get("concurrency", ""),
-                    status=row.get("status", ""),
-                    ap=_format_report_value(row, "AP", column_maxima),
-                    ap50=_format_report_value(row, "AP50", column_maxima),
-                    ap75=_format_report_value(row, "AP75", column_maxima),
-                    aps=_format_report_value(row, "APs", column_maxima),
-                    apm=_format_report_value(row, "APm", column_maxima),
-                    apl=_format_report_value(row, "APl", column_maxima),
-                    latency=_format_report_value(row, "latency_mean_ms", column_minima),
-                    throughput=_format_report_value(row, "throughput_fps", column_maxima),
-                )
-            )
-
-
-def _report_column_extrema(
-    rows: list[dict[str, Any]],
-    columns: list[str],
-    selector: Any,
-) -> dict[str, float]:
-    extrema = {}
-    for column in columns:
-        values = [_numeric_value(row.get(column)) for row in rows]
-        numeric_values = [value for value in values if value is not None]
-        if numeric_values and len(set(numeric_values)) > 1:
-            extrema[column] = selector(numeric_values)
-    return extrema
-
-
-def _format_report_value(
-    row: dict[str, Any],
-    column: str,
-    column_maxima: dict[str, float],
-) -> str:
-    value = row.get(column, "")
-    if value == "":
-        return ""
-
-    rendered = str(value)
-    numeric_value = _numeric_value(value)
-    maximum = column_maxima.get(column)
-    if numeric_value is not None and maximum is not None and numeric_value == maximum:
-        return f"**{rendered}**"
-    return rendered
-
-
-def _numeric_value(value: Any) -> float | None:
-    if value == "":
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
