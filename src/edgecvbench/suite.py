@@ -10,7 +10,7 @@ from .config import expand_benchmark_matrix, summarize_config
 from .models import expected_artifact_path
 from .paths import next_suite_dir, next_suite_run_dir
 from .reporting import RESULT_FIELDS, write_markdown_report, write_results_csv
-from .runtimes import onnxruntime_cuda_unavailable_reason
+from .runtimes import onnxruntime_cuda_unavailable_reason, tensorrt_cuda_unavailable_reason
 from .support import suite_unsupported_reason
 
 
@@ -154,9 +154,19 @@ def suite_preflight_row(
             return skipped_suite_row(row, unavailable_reason)
 
     if (
+        not args.dry_run
+        and row["model"] == "yolov8n"
+        and row["runtime"] == "tensorrt"
+        and row["device"] == "cuda"
+    ):
+        unavailable_reason = tensorrt_cuda_unavailable_reason()
+        if unavailable_reason is not None:
+            return skipped_suite_row(row, unavailable_reason)
+
+    if (
         args.dry_run
         and row["model"] == "yolov8n"
-        and row["runtime"] == "onnxruntime"
+        and row["runtime"] in {"onnxruntime", "tensorrt"}
         and row["device"] == "cuda"
     ):
         return None

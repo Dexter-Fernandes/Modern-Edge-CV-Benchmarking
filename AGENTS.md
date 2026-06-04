@@ -22,6 +22,8 @@ Implemented paths:
 - `YOLOv8n` ONNX Runtime CUDA async
 - `YOLOv8n` OpenVINO CPU sync
 - `YOLOv8n` OpenVINO CPU async
+- `YOLOv8n` TensorRT CUDA sync
+- `YOLOv8n` TensorRT CUDA async
 
 Implemented infrastructure:
 
@@ -31,6 +33,7 @@ Implemented infrastructure:
 - benchmark suite command
 - graceful skipped rows
 - ONNX Runtime CUDA provider availability detection
+- TensorRT CUDA availability detection
 - highlighted Markdown reports
 - runtime/library version fields in result rows
 - system metadata in `system.json`
@@ -107,18 +110,18 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Continue the `YOLOv8n` GPU runtime matrix with TensorRT.
+Validate TensorRT on a TensorRT-capable host/container, then run the full `YOLOv8n` runtime matrix.
 
 Near-term requirements:
 
 - keep `benchmark-suite` from crashing on machines without GPU support
 - record unavailable TensorRT/CUDA provider or GPU rows as skipped with clear reasons
-- add TensorRT export and inference paths when moving beyond ONNX Runtime CUDA
+- validate TensorRT engine export and real TensorRT inference on compatible hardware
 - update README/status docs only where needed
 - verify with unit tests and, if possible, a dry-run or smoke command
 
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md, docs/status.md, and story.md. Next milestone: plan TensorRT for YOLOv8n. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: validate TensorRT on a compatible host/container, then plan the full YOLOv8n runtime matrix run. Plan first, no code.
 ```

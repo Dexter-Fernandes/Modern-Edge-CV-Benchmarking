@@ -2,7 +2,12 @@ from threading import Barrier, Lock, Thread
 from time import sleep
 import unittest
 
-from edgecvbench.runtimes import OnnxRuntimeCudaAdapter, onnxruntime_cuda_unavailable_reason
+from edgecvbench.runtimes import (
+    OnnxRuntimeCudaAdapter,
+    _tensorrt_engine_plan_bytes,
+    onnxruntime_cuda_unavailable_reason,
+    tensorrt_cuda_unavailable_reason,
+)
 
 
 class FakeOnnxRuntime:
@@ -11,6 +16,18 @@ class FakeOnnxRuntime:
 
     def get_available_providers(self):
         return self._providers
+
+
+class FakeCudaDriver:
+    def __init__(self, *, device_count: int = 1, init_error: int = 0) -> None:
+        self.device_count = device_count
+        self.init_error = init_error
+
+    def cuInit(self, flags):
+        return (self.init_error,)
+
+    def cuDeviceGetCount(self):
+        return (0, self.device_count)
 
 
 class RuntimeAvailabilityTest(unittest.TestCase):
@@ -64,6 +81,47 @@ class RuntimeAvailabilityTest(unittest.TestCase):
             thread.join()
 
         self.assertEqual(1, session.max_active)
+
+    def test_tensorrt_cuda_unavailable_without_tensorrt_bindings(self) -> None:
+        reason = tensorrt_cuda_unavailable_reason(trt=None, cuda=FakeCudaDriver())
+
+        self.assertIsNotNone(reason)
+        self.assertIn("TensorRT Python bindings are required", reason)
+
+    def test_tensorrt_cuda_unavailable_without_cuda_bindings(self) -> None:
+        reason = tensorrt_cuda_unavailable_reason(trt=object(), cuda=None)
+
+        self.assertIsNotNone(reason)
+        self.assertIn("CUDA Python driver bindings are required", reason)
+
+    def test_tensorrt_cuda_unavailable_without_cuda_device(self) -> None:
+        reason = tensorrt_cuda_unavailable_reason(
+            trt=object(),
+            cuda=FakeCudaDriver(device_count=0),
+        )
+
+        self.assertIsNotNone(reason)
+        self.assertIn("No NVIDIA CUDA device is available", reason)
+
+    def test_tensorrt_cuda_available_with_bindings_and_cuda_device(self) -> None:
+        reason = tensorrt_cuda_unavailable_reason(
+            trt=object(),
+            cuda=FakeCudaDriver(device_count=1),
+        )
+
+        self.assertIsNone(reason)
+
+    def test_tensorrt_engine_plan_bytes_strips_ultralytics_metadata(self) -> None:
+        metadata = b'{"description": "Ultralytics metadata"}'
+        plan = b"serialized-tensorrt-plan"
+        content = len(metadata).to_bytes(4, "little") + metadata + plan
+
+        self.assertEqual(plan, _tensorrt_engine_plan_bytes(content))
+
+    def test_tensorrt_engine_plan_bytes_preserves_raw_engine_content(self) -> None:
+        content = b"raw-tensorrt-plan"
+
+        self.assertEqual(content, _tensorrt_engine_plan_bytes(content))
 
 
 if __name__ == "__main__":

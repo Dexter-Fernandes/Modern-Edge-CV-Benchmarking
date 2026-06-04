@@ -20,6 +20,8 @@ IMPLEMENTED_BENCHMARK_PATHS = frozenset(
         BenchmarkPath("yolov8n", "onnxruntime", "cuda", "async"),
         BenchmarkPath("yolov8n", "openvino", "cpu", "sync"),
         BenchmarkPath("yolov8n", "openvino", "cpu", "async"),
+        BenchmarkPath("yolov8n", "tensorrt", "cuda", "sync"),
+        BenchmarkPath("yolov8n", "tensorrt", "cuda", "async"),
     }
 )
 
@@ -30,7 +32,9 @@ IMPLEMENTED_PATHS_MESSAGE = (
     "--model yolov8n --runtime onnxruntime --device cuda --mode sync, "
     "--model yolov8n --runtime onnxruntime --device cuda --mode async, "
     "--model yolov8n --runtime openvino --device cpu --mode sync, "
-    "or --model yolov8n --runtime openvino --device cpu --mode async"
+    "--model yolov8n --runtime openvino --device cpu --mode async, "
+    "--model yolov8n --runtime tensorrt --device cuda --mode sync, "
+    "or --model yolov8n --runtime tensorrt --device cuda --mode async"
 )
 
 
@@ -65,8 +69,11 @@ def suite_unsupported_reason(row: dict[str, Any]) -> str | None:
     if path.model != "yolov8n":
         return "benchmark path is not implemented for this model"
 
-    if path.runtime not in {"onnxruntime", "openvino"}:
+    if path.runtime not in {"onnxruntime", "openvino", "tensorrt"}:
         return "benchmark path is not implemented for this runtime"
+
+    if path.runtime == "tensorrt" and path.device != "cuda":
+        return "benchmark path is not implemented for this device"
 
     if path.device != "cpu":
         return "benchmark path is not implemented for this device"

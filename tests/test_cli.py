@@ -329,6 +329,45 @@ class CliWorkflowTest(unittest.TestCase):
             self.assertEqual(results["results"][0]["status"], "planned")
             self.assertEqual(results["results"][0]["reason"], "dry run")
 
+    def test_benchmark_suite_dry_run_plans_tensorrt_cuda_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            outputs_root = tmp_path / "outputs"
+            config = ROOT / "configs" / "detection_v1.yaml"
+
+            self.assertEqual(
+                main(
+                    [
+                        "benchmark-suite",
+                        "--config",
+                        str(config),
+                        "--data-dir",
+                        str(tmp_path / "data"),
+                        "--models-dir",
+                        str(tmp_path / "models"),
+                        "--outputs-root",
+                        str(outputs_root),
+                        "--model",
+                        "yolov8n",
+                        "--runtime",
+                        "tensorrt",
+                        "--device",
+                        "cuda",
+                        "--mode",
+                        "sync",
+                        "--dry-run",
+                    ]
+                ),
+                0,
+            )
+
+            with (outputs_root / "suite-run-001" / "results.json").open("r", encoding="utf-8") as handle:
+                results = json.load(handle)
+
+            self.assertEqual(len(results["results"]), 1)
+            self.assertEqual(results["results"][0]["status"], "planned")
+            self.assertEqual(results["results"][0]["reason"], "dry run")
+
     def test_benchmark_suite_skips_unavailable_onnxruntime_cuda_provider(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -374,6 +413,52 @@ class CliWorkflowTest(unittest.TestCase):
             self.assertEqual(len(results["results"]), 1)
             self.assertEqual(results["results"][0]["status"], "skipped")
             self.assertEqual(results["results"][0]["reason"], "CUDA provider unavailable for test")
+
+    def test_benchmark_suite_skips_unavailable_tensorrt_cuda_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            outputs_root = tmp_path / "outputs"
+            models_dir = tmp_path / "models"
+            config = ROOT / "configs" / "detection_v1.yaml"
+            artifact_path = models_dir / "artifacts" / "yolov8n" / "yolov8n.engine"
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_bytes(b"fake-engine")
+
+            with patch(
+                "edgecvbench.suite.tensorrt_cuda_unavailable_reason",
+                return_value="TensorRT unavailable for test",
+            ):
+                self.assertEqual(
+                    main(
+                        [
+                            "benchmark-suite",
+                            "--config",
+                            str(config),
+                            "--data-dir",
+                            str(tmp_path / "data"),
+                            "--models-dir",
+                            str(models_dir),
+                            "--outputs-root",
+                            str(outputs_root),
+                            "--model",
+                            "yolov8n",
+                            "--runtime",
+                            "tensorrt",
+                            "--device",
+                            "cuda",
+                            "--mode",
+                            "sync",
+                        ]
+                    ),
+                    0,
+                )
+
+            with (outputs_root / "suite-run-001" / "results.json").open("r", encoding="utf-8") as handle:
+                results = json.load(handle)
+
+            self.assertEqual(len(results["results"]), 1)
+            self.assertEqual(results["results"][0]["status"], "skipped")
+            self.assertEqual(results["results"][0]["reason"], "TensorRT unavailable for test")
 
     def test_report_bolds_highest_numeric_values(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -23,6 +23,8 @@ Current `YOLOv8n` paths:
 - ONNX Runtime CUDA async, with threaded async execution matching ONNX Runtime CPU async behavior
 - OpenVINO CPU sync
 - OpenVINO CPU async via `AsyncInferQueue`
+- TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
+- TensorRT CUDA async, using the TensorRT `.engine` artifact path
 
 Implemented benchmark infrastructure:
 
@@ -30,7 +32,7 @@ Implemented benchmark infrastructure:
 - v1 detection config at `configs/detection_v1.yaml`
 - COCO val2017 validation/download support
 - model cache validation with opt-in weight download/export
-- ONNX and OpenVINO export support for `YOLOv8n`
+- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n`
 - COCO-format prediction output
 - COCO AP metrics: `AP`, `AP50`, `AP75`, `APs`, `APm`, `APl`
 - latency and throughput reporting
@@ -69,7 +71,7 @@ Only `YOLOv8n` has implemented inference paths right now. `YOLOv10n` and `RT-DET
 | --- | --- | --- | --- | --- |
 | OpenVINO | Implemented for `YOLOv8n` | Not v1 target | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
 | ONNX Runtime | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` via CUDA Execution Provider | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
-| TensorRT | Not applicable | Planned | Planned | Planned |
+| TensorRT | Not applicable | Implemented for `YOLOv8n` via TensorRT engine | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
 
 ## Core Commands
 
@@ -127,9 +129,7 @@ Smoke runs are useful for validating the pipeline, but they should not be presen
 
 High-priority:
 
-- TensorRT engine export and validation
-- TensorRT CUDA sync
-- TensorRT CUDA async
+- TensorRT engine export and real-hardware validation on a TensorRT-capable host/container
 - full publishable COCO val2017 benchmark run with consistent settings
 
 Polish:

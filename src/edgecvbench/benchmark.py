@@ -20,6 +20,7 @@ from .runtimes import (
     OnnxRuntimeCudaAdapter,
     OpenVINOCPUAdapter,
     RuntimeAdapterError,
+    TensorRTCudaAdapter,
 )
 from .support import (
     IMPLEMENTED_PATHS_MESSAGE,
@@ -314,6 +315,16 @@ def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
             adapter_factory=OpenVINOCPUAdapter,
             modes=implemented_modes(selection.model, selection.runtime, selection.device),
             async_strategy="native",
+        )
+    if selection.runtime == "tensorrt":
+        return RuntimePlan(
+            runtime="tensorrt",
+            display_name="TensorRT",
+            device=selection.device,
+            artifact="tensorrt",
+            adapter_factory=TensorRTCudaAdapter,
+            modes=implemented_modes(selection.model, selection.runtime, selection.device),
+            async_strategy="threaded",
         )
     return None
 
