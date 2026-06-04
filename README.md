@@ -8,7 +8,7 @@ The project is being designed around one practical question: which detection mod
 
 **Scaffolding**
 
-This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, CLI command surface, COCO val2017 data validation/download support, model cache validation with opt-in weight download/export hooks, and `YOLOv8n` CPU sync/async benchmark paths for ONNX Runtime and OpenVINO.
+This repository is not yet a completed benchmark and does not currently publish benchmark results. The current scaffold includes the Python package layout, local virtual environment support, v1 detection config, Docker image definitions, CLI command surface, COCO val2017 data validation/download support, model cache validation with opt-in weight download/export hooks, `YOLOv8n` CPU sync/async benchmark paths for ONNX Runtime and OpenVINO, and COCO AP evaluation for benchmark outputs.
 
 No accuracy or latency numbers in this repository should be treated as measured results until they are produced by the benchmark runner and stored in the generated output reports.
 
@@ -114,7 +114,7 @@ NVIDIA GPU benchmarking will require a working host NVIDIA driver, Docker GPU ac
 
 ## CLI Workflow
 
-The scaffold exposes the intended command-line workflow. COCO val2017 layout validation, model cache validation, `YOLOv8n` ONNX Runtime CPU sync/async inference, and `YOLOv8n` OpenVINO CPU sync/async inference are implemented. Additional runtime/device/model combinations will be filled in during later milestones.
+The scaffold exposes the intended command-line workflow. COCO val2017 layout validation, model cache validation, `YOLOv8n` ONNX Runtime CPU sync/async inference, `YOLOv8n` OpenVINO CPU sync/async inference, and COCO AP metric calculation are implemented. Additional runtime/device/model combinations will be filled in during later milestones.
 
 ```bash
 edgecvbench prepare-data \
@@ -254,7 +254,7 @@ The run number increments from the highest existing directory with the same pref
 edgecvbench report --results /outputs/yolov8n-onnxruntime-cpu-run-001/results.json
 ```
 
-The `benchmark --dry-run` path writes `results.json` and `system.json` without running inference. The `report` command turns `results.json` into `results.csv` and `report.md`.
+The `benchmark --dry-run` path writes `results.json` and `system.json` without running inference. Real benchmark runs write COCO-format predictions and fill `AP`, `AP50`, `AP75`, `APs`, `APm`, and `APl` for the evaluated image subset. The `report` command turns `results.json` into `results.csv` and `report.md`.
 
 ## Expected Outputs
 
@@ -264,6 +264,7 @@ Each benchmark run is expected to produce:
 - `results.csv`: tabular results for analysis and plotting
 - `report.md`: human-readable comparison report
 - `system.json`: host, Docker, runtime, CPU, GPU, driver, and library metadata
+- `predictions.coco.json`: COCO-format detections used for AP evaluation
 
 The final report should make it easy to compare:
 
@@ -337,7 +338,6 @@ Near-term milestones:
 
 - validate the benchmark package, local `.venv`, Docker images, COCO data preparation, and model cache preparation
 - validate the `YOLOv8n` ONNX Runtime and OpenVINO CPU sync/async vertical slices against real COCO/model artifacts
-- add COCO evaluation and report generation
-- add NVIDIA GPU and TensorRT execution support
 - expand the matrix to `YOLOv10n` and `RT-DETR-L`
+- add NVIDIA GPU and TensorRT execution support
 - publish the first full detection benchmark results

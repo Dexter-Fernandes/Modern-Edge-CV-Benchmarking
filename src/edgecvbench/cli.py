@@ -43,6 +43,7 @@ RESULT_FIELDS = [
     "inference_mean_ms",
     "postprocess_mean_ms",
     "images_loaded",
+    "evaluation_images",
     "iterations",
     "detections",
     "predictions_file",
@@ -407,18 +408,27 @@ def _write_markdown(path: Path, results: dict[str, Any], rows: list[dict[str, An
         handle.write(f"- Matrix rows: {summary.get('matrix_rows', len(rows))}\n")
         handle.write(f"- Planned rows: {summary.get('planned_rows', 'unknown')}\n")
         handle.write(f"- Skipped rows: {summary.get('skipped_rows', 'unknown')}\n\n")
-        handle.write("## Matrix\n\n")
-        handle.write("| Model | Runtime | Device | Mode | Concurrency | Status | Reason |\n")
-        handle.write("| --- | --- | --- | --- | ---: | --- | --- |\n")
+        handle.write("## Results\n\n")
+        handle.write(
+            "| Model | Runtime | Device | Mode | Concurrency | Status | AP | AP50 | AP75 | APs | APm | APl | Latency mean ms | Throughput FPS |\n"
+        )
+        handle.write("| --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
         for row in rows:
             handle.write(
-                "| {model} | {runtime} | {device} | {mode} | {concurrency} | {status} | {reason} |\n".format(
+                "| {model} | {runtime} | {device} | {mode} | {concurrency} | {status} | {ap} | {ap50} | {ap75} | {aps} | {apm} | {apl} | {latency} | {throughput} |\n".format(
                     model=row.get("model", ""),
                     runtime=row.get("runtime", ""),
                     device=row.get("device", ""),
                     mode=row.get("mode", ""),
                     concurrency=row.get("concurrency", ""),
                     status=row.get("status", ""),
-                    reason=row.get("reason", ""),
+                    ap=row.get("AP", ""),
+                    ap50=row.get("AP50", ""),
+                    ap75=row.get("AP75", ""),
+                    aps=row.get("APs", ""),
+                    apm=row.get("APm", ""),
+                    apl=row.get("APl", ""),
+                    latency=row.get("latency_mean_ms", ""),
+                    throughput=row.get("throughput_fps", ""),
                 )
             )

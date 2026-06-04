@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from .config import summarize_config
 from .detection import load_coco_image_records, postprocess_yolo_output, preprocess_image
+from .evaluation import EvaluationError, evaluate_coco_predictions
 from .models import expected_artifact_path
 from .runtimes import OnnxRuntimeCpuAdapter, OpenVINOCPUAdapter, RuntimeAdapterError
 
@@ -200,16 +201,27 @@ def _run_yolov8n_cpu_detection(
     postprocess_times = [result.postprocess_ms for result in request_results]
     total_times = [result.total_ms for result in request_results]
 
+    evaluation_results = _first_result_per_image(request_results)
     predictions = []
-    for result in request_results:
+    for result in evaluation_results:
         for detection in result.detections:
             predictions.append({"image_id": result.image_id, **detection})
+    evaluation_image_ids = [result.image_id for result in evaluation_results]
 
     predictions_path = output_dir / "predictions.coco.json"
     predictions_path.parent.mkdir(parents=True, exist_ok=True)
     with predictions_path.open("w", encoding="utf-8") as handle:
         json.dump(predictions, handle, indent=2)
         handle.write("\n")
+
+    try:
+        metrics = evaluate_coco_predictions(
+            data_dir,
+            predictions_path,
+            image_ids=evaluation_image_ids,
+        )
+    except EvaluationError as exc:
+        raise BenchmarkError(str(exc)) from exc
 
     row = {
         "model": "yolov8n",
@@ -220,12 +232,12 @@ def _run_yolov8n_cpu_detection(
         "artifact": runtime_plan.artifact,
         "status": "completed",
         "reason": "",
-        "AP": "",
-        "AP50": "",
-        "AP75": "",
-        "APs": "",
-        "APm": "",
-        "APl": "",
+        "AP": metrics["AP"],
+        "AP50": metrics["AP50"],
+        "AP75": metrics["AP75"],
+        "APs": metrics["APs"],
+        "APm": metrics["APm"],
+        "APl": metrics["APl"],
         "latency_mean_ms": _round(mean(total_times)),
         "latency_median_ms": _round(median(total_times)),
         "latency_p95_ms": _round(_percentile(total_times, 95)),
@@ -235,6 +247,7 @@ def _run_yolov8n_cpu_detection(
         "inference_mean_ms": _round(mean(inference_times)),
         "postprocess_mean_ms": _round(mean(postprocess_times)),
         "images_loaded": len(records),
+        "evaluation_images": len(evaluation_image_ids),
         "iterations": measurements,
         "detections": len(predictions),
         "predictions_file": str(predictions_path),
@@ -255,6 +268,19 @@ def _run_yolov8n_cpu_detection(
         "summary": summary,
         "results": [row],
     }
+
+
+def _first_result_per_image(
+    request_results: list[DetectionRequestResult],
+) -> list[DetectionRequestResult]:
+    selected = []
+    seen = set()
+    for result in request_results:
+        if result.image_id in seen:
+            continue
+        selected.append(result)
+        seen.add(result.image_id)
+    return selected
 
 
 def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:

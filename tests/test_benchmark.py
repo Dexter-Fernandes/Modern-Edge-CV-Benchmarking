@@ -65,13 +65,15 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
             self.assertEqual(row["status"], "completed")
             self.assertEqual(row["model"], "yolov8n")
             self.assertEqual(row["iterations"], 2)
-            self.assertEqual(row["detections"], 2)
+            self.assertEqual(row["evaluation_images"], 1)
+            self.assertEqual(row["detections"], 1)
+            self.assertEqual(row["AP"], 1.0)
             self.assertGreater(row["latency_mean_ms"], 0)
             self.assertTrue((output_dir / "predictions.coco.json").exists())
 
             with (output_dir / "predictions.coco.json").open("r", encoding="utf-8") as handle:
                 predictions = json.load(handle)
-            self.assertEqual(len(predictions), 2)
+            self.assertEqual(len(predictions), 1)
             self.assertEqual(predictions[0]["image_id"], 1)
 
     def test_yolov8n_onnxruntime_cpu_async_with_fake_session(self) -> None:
@@ -111,13 +113,15 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
             self.assertEqual(row["mode"], "async")
             self.assertEqual(row["concurrency"], 2)
             self.assertEqual(row["iterations"], 4)
-            self.assertEqual(row["detections"], 4)
+            self.assertEqual(row["evaluation_images"], 1)
+            self.assertEqual(row["detections"], 1)
+            self.assertEqual(row["AP50"], 1.0)
             self.assertGreater(row["throughput_fps"], 0)
             self.assertTrue((output_dir / "predictions.coco.json").exists())
 
             with (output_dir / "predictions.coco.json").open("r", encoding="utf-8") as handle:
                 predictions = json.load(handle)
-            self.assertEqual(len(predictions), 4)
+            self.assertEqual(len(predictions), 1)
 
     def test_yolov8n_openvino_cpu_sync_with_fake_session(self) -> None:
         config = load_config(ROOT / "configs" / "detection_v1.yaml")
@@ -152,7 +156,9 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
             self.assertEqual(row["mode"], "sync")
             self.assertEqual(row["concurrency"], 1)
             self.assertEqual(row["iterations"], 2)
-            self.assertEqual(row["detections"], 2)
+            self.assertEqual(row["evaluation_images"], 1)
+            self.assertEqual(row["detections"], 1)
+            self.assertEqual(row["AP75"], 1.0)
             self.assertTrue((output_dir / "predictions.coco.json").exists())
 
     def test_yolov8n_openvino_cpu_async_with_fake_session(self) -> None:
@@ -194,7 +200,9 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
             self.assertEqual(row["mode"], "async")
             self.assertEqual(row["concurrency"], 2)
             self.assertEqual(row["iterations"], 4)
-            self.assertEqual(row["detections"], 4)
+            self.assertEqual(row["evaluation_images"], 1)
+            self.assertEqual(row["detections"], 1)
+            self.assertEqual(row["APs"], 1.0)
             self.assertGreater(row["throughput_fps"], 0)
 
 
@@ -208,9 +216,20 @@ def _write_fake_coco_sample(data_dir: Path) -> None:
     image = detection.np.zeros((20, 20, 3), dtype=detection.np.uint8)
     detection.cv2.imwrite(str(image_dir / image_name), image)
     annotations = {
+        "info": {},
+        "licenses": [],
         "images": [{"id": 1, "file_name": image_name, "width": 20, "height": 20}],
-        "annotations": [],
-        "categories": [{"id": 1, "name": "person"}],
+        "annotations": [
+            {
+                "id": 1,
+                "image_id": 1,
+                "category_id": 1,
+                "bbox": [9, 9, 2, 2],
+                "area": 4,
+                "iscrowd": 0,
+            }
+        ],
+        "categories": [{"id": 1, "name": "person", "supercategory": "person"}],
     }
     with (annotation_dir / "instances_val2017.json").open("w", encoding="utf-8") as handle:
         json.dump(annotations, handle)
