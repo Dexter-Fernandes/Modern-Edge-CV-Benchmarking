@@ -10,6 +10,7 @@ from .config import expand_benchmark_matrix, summarize_config
 from .models import expected_artifact_path
 from .paths import next_suite_dir, next_suite_run_dir
 from .reporting import RESULT_FIELDS, write_markdown_report, write_results_csv
+from .support import suite_unsupported_reason
 
 
 def run_benchmark_suite(
@@ -137,20 +138,9 @@ def suite_preflight_row(
     if model is None:
         return skipped_suite_row(row, "model is not present in config")
 
-    if row["device"] == "cuda":
-        return skipped_suite_row(
-            row,
-            "CUDA/NVIDIA GPU benchmark path is not implemented or hardware is unavailable",
-        )
-
-    if row["model"] != "yolov8n":
-        return skipped_suite_row(row, "benchmark path is not implemented for this model")
-
-    if row["runtime"] not in {"onnxruntime", "openvino"}:
-        return skipped_suite_row(row, "benchmark path is not implemented for this runtime")
-
-    if row["device"] != "cpu":
-        return skipped_suite_row(row, "benchmark path is not implemented for this device")
+    unsupported_reason = suite_unsupported_reason(row)
+    if unsupported_reason is not None:
+        return skipped_suite_row(row, unsupported_reason)
 
     artifact_path = expected_artifact_path(args.models_dir, model, row["artifact"])
     if not artifact_path.exists():

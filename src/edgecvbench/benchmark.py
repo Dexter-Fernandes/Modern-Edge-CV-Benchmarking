@@ -16,6 +16,7 @@ from .evaluation import EvaluationError, evaluate_coco_predictions
 from .metadata import collect_result_versions
 from .models import expected_artifact_path
 from .runtimes import OnnxRuntimeCpuAdapter, OpenVINOCPUAdapter, RuntimeAdapterError
+from .support import IMPLEMENTED_PATHS_MESSAGE, benchmark_path_from_selection, implemented_modes, is_implemented_path
 
 
 class BenchmarkError(ValueError):
@@ -83,16 +84,12 @@ def run_benchmark(
     if selection.mode == "sync" and selection.concurrency != 1:
         raise BenchmarkError("Sync mode requires --concurrency 1.")
 
+    path = benchmark_path_from_selection(selection)
     runtime_plan = _runtime_plan(selection)
-    if selection.model != "yolov8n" or selection.device != "cpu" or runtime_plan is None:
-        raise BenchmarkError(
-            "Implemented benchmark paths: "
-            "--model yolov8n --runtime onnxruntime --device cpu --mode sync, "
-            "--model yolov8n --runtime onnxruntime --device cpu --mode async, "
-            "--model yolov8n --runtime openvino --device cpu --mode sync, "
-            "or --model yolov8n --runtime openvino --device cpu --mode async"
-        )
-    if selection.mode not in runtime_plan.modes:
+    supported_modes = implemented_modes(selection.model, selection.runtime, selection.device)
+    if runtime_plan is None or (not is_implemented_path(path) and not supported_modes):
+        raise BenchmarkError(IMPLEMENTED_PATHS_MESSAGE)
+    if selection.mode not in supported_modes:
         supported_modes = ", ".join(sorted(runtime_plan.modes))
         raise BenchmarkError(f"Runtime {selection.runtime} currently supports modes: {supported_modes}")
 
@@ -292,7 +289,7 @@ def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
             display_name="ONNX Runtime",
             artifact="onnx",
             adapter_factory=OnnxRuntimeCpuAdapter,
-            modes={"sync", "async"},
+            modes=implemented_modes(selection.model, selection.runtime, selection.device),
             async_strategy="threaded",
         )
     if selection.runtime == "openvino":
@@ -301,7 +298,7 @@ def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
             display_name="OpenVINO",
             artifact="openvino",
             adapter_factory=OpenVINOCPUAdapter,
-            modes={"sync", "async"},
+            modes=implemented_modes(selection.model, selection.runtime, selection.device),
             async_strategy="native",
         )
     return None
