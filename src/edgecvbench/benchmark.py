@@ -29,6 +29,8 @@ from .support import (
     is_implemented_path,
 )
 
+ProgressCallback = Callable[[int], None]
+
 
 class BenchmarkError(ValueError):
     """Raised when a real benchmark run cannot complete."""
@@ -84,6 +86,7 @@ def run_benchmark(
     warmup_iterations: int | None = None,
     measurement_iterations: int | None = None,
     session_factory: Callable[[Path], Any] | None = None,
+    progress_callback: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     if max_images < 1:
         raise BenchmarkError("--max-images must be at least 1.")
@@ -119,6 +122,7 @@ def run_benchmark(
             warmup_iterations=warmup_iterations,
             measurement_iterations=measurement_iterations,
             session_factory=session_factory,
+            progress_callback=progress_callback,
         )
     except RuntimeAdapterError as exc:
         raise BenchmarkError(str(exc)) from exc
@@ -138,6 +142,7 @@ def _run_yolo_detection(
     warmup_iterations: int | None,
     measurement_iterations: int | None,
     session_factory: Callable[[Path], Any] | None,
+    progress_callback: ProgressCallback | None,
 ) -> dict[str, Any]:
     model_config = _model_config(config, model_id)
     artifact_path = expected_artifact_path(models_dir, model_config, runtime_plan.artifact)
@@ -179,6 +184,7 @@ def _run_yolo_detection(
             confidence_threshold=confidence_threshold,
             iou_threshold=iou_threshold,
             max_detections=max_detections,
+            progress_callback=progress_callback,
         )
     elif runtime_plan.async_strategy == "native":
         request_results, wall_time_ms = _run_native_async_measurements(
@@ -190,6 +196,7 @@ def _run_yolo_detection(
             confidence_threshold=confidence_threshold,
             iou_threshold=iou_threshold,
             max_detections=max_detections,
+            progress_callback=progress_callback,
         )
     else:
         request_results, wall_time_ms = _run_async_measurements(
@@ -201,6 +208,7 @@ def _run_yolo_detection(
             confidence_threshold=confidence_threshold,
             iou_threshold=iou_threshold,
             max_detections=max_detections,
+            progress_callback=progress_callback,
         )
 
     preprocess_times = [result.preprocess_ms for result in request_results]
@@ -336,6 +344,7 @@ def _run_sync_measurements(
     confidence_threshold: float,
     iou_threshold: float,
     max_detections: int,
+    progress_callback: ProgressCallback | None = None,
 ) -> tuple[list[DetectionRequestResult], float]:
     request_results = []
     start_wall = time.perf_counter()
@@ -350,6 +359,8 @@ def _run_sync_measurements(
                 max_detections=max_detections,
             )
         )
+        if progress_callback is not None:
+            progress_callback(1)
     return request_results, _elapsed_ms(start_wall)
 
 
@@ -363,6 +374,7 @@ def _run_async_measurements(
     confidence_threshold: float,
     iou_threshold: float,
     max_detections: int,
+    progress_callback: ProgressCallback | None = None,
 ) -> tuple[list[DetectionRequestResult], float]:
     request_results = []
     next_index = 0
@@ -393,6 +405,8 @@ def _run_async_measurements(
             completed, pending = wait(pending, return_when=FIRST_COMPLETED)
             for future in completed:
                 request_results.append(future.result())
+            if progress_callback is not None:
+                progress_callback(len(completed))
 
             while next_index < measurements and len(pending) < concurrency:
                 submit_next(executor)
@@ -410,6 +424,7 @@ def _run_native_async_measurements(
     confidence_threshold: float,
     iou_threshold: float,
     max_detections: int,
+    progress_callback: ProgressCallback | None = None,
 ) -> tuple[list[DetectionRequestResult], float]:
     request_results = []
     callback_errors = []
@@ -458,6 +473,8 @@ def _run_native_async_measurements(
             )
             with lock:
                 request_results.append(result)
+            if progress_callback is not None:
+                progress_callback(1)
         except Exception as exc:  # pragma: no cover - defensive callback boundary
             with lock:
                 callback_errors.append(exc)

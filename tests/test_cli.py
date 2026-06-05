@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from edgecvbench.cli import main
+from edgecvbench.suite import ProgressReporter
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -553,6 +554,118 @@ class CliWorkflowTest(unittest.TestCase):
                 self.assertEqual(event["concurrency"], 1)
             self.assertNotIn('"event": "start"', stdout.getvalue())
 
+    def test_benchmark_suite_progress_tqdm_is_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            outputs_root = tmp_path / "outputs"
+            config = ROOT / "configs" / "detection_v1.yaml"
+            stderr = io.StringIO()
+
+            with patch("edgecvbench.suite.import_module", return_value=_FakeTqdmModule), redirect_stderr(stderr):
+                self.assertEqual(
+                    main(
+                        [
+                            "benchmark-suite",
+                            "--config",
+                            str(config),
+                            "--data-dir",
+                            str(tmp_path / "data"),
+                            "--models-dir",
+                            str(tmp_path / "models"),
+                            "--outputs-root",
+                            str(outputs_root),
+                            "--model",
+                            "yolov10n",
+                            "--runtime",
+                            "onnxruntime",
+                            "--device",
+                            "cuda",
+                            "--mode",
+                            "sync",
+                            "--progress",
+                            "tqdm",
+                            "--dry-run",
+                        ]
+                    ),
+                    0,
+                )
+
+            self.assertTrue((outputs_root / "suite-run-001" / "results.json").exists())
+
+    def test_benchmark_suite_progress_tqdm_missing_dependency_is_clear(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            outputs_root = tmp_path / "outputs"
+            config = ROOT / "configs" / "detection_v1.yaml"
+            stderr = io.StringIO()
+
+            with patch("edgecvbench.suite.import_module", side_effect=ImportError), redirect_stderr(stderr):
+                self.assertEqual(
+                    main(
+                        [
+                            "benchmark-suite",
+                            "--config",
+                            str(config),
+                            "--data-dir",
+                            str(tmp_path / "data"),
+                            "--models-dir",
+                            str(tmp_path / "models"),
+                            "--outputs-root",
+                            str(outputs_root),
+                            "--model",
+                            "yolov10n",
+                            "--runtime",
+                            "onnxruntime",
+                            "--device",
+                            "cuda",
+                            "--mode",
+                            "sync",
+                            "--progress",
+                            "tqdm",
+                            "--dry-run",
+                        ]
+                    ),
+                    2,
+                )
+
+            self.assertIn(
+                "tqdm progress requires: python -m pip install -e '.[progress]'",
+                stderr.getvalue(),
+            )
+
+    def test_benchmark_suite_progress_tqdm_throttles_inner_updates(self) -> None:
+        _FakeTqdm.instances = []
+        row = {
+            "model": "yolov10n",
+            "runtime": "onnxruntime",
+            "device": "cuda",
+            "mode": "sync",
+            "concurrency": 1,
+        }
+
+        with patch("edgecvbench.suite.import_module", return_value=_FakeTqdmModule):
+            reporter = ProgressReporter("tqdm", total_rows=1, stream=io.StringIO())
+            reporter.start_requests(row, total_requests=25)
+            callback = reporter.request_callback()
+            self.assertIsNotNone(callback)
+
+            for _ in range(9):
+                callback(1)
+            inner_bar = _FakeTqdm.instances[-1]
+            self.assertEqual(inner_bar.n, 0)
+
+            callback(1)
+            self.assertEqual(inner_bar.n, 10)
+
+            for _ in range(5):
+                callback(1)
+            self.assertEqual(inner_bar.n, 10)
+
+            reporter.finish_requests()
+            self.assertEqual(inner_bar.n, 25)
+            self.assertTrue(inner_bar.closed)
+            reporter.close()
+
     def test_benchmark_suite_skips_unavailable_onnxruntime_cuda_provider(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -802,6 +915,33 @@ def _fake_suite_benchmark(config, **kwargs):
             }
         ],
     }
+
+
+class _FakeTqdm:
+    instances = []
+
+    def __init__(self, *args, **kwargs):
+        self.total = kwargs.get("total", 0)
+        self.n = 0
+        self.closed = False
+        self.instances.append(self)
+
+    def set_description(self, description):
+        self.description = description
+
+    def set_postfix(self, postfix, refresh=True):
+        self.postfix = postfix
+        self.refresh = refresh
+
+    def update(self, count):
+        self.n += count
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeTqdmModule:
+    tqdm = _FakeTqdm
 
 
 if __name__ == "__main__":

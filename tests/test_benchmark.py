@@ -7,6 +7,7 @@ from edgecvbench import detection
 from edgecvbench.benchmark import BenchmarkSelection, run_benchmark
 from edgecvbench.config import load_config
 from edgecvbench.models import expected_artifact_path
+from edgecvbench.reporting import RESULT_FIELDS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -430,6 +431,126 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
                     self.assertEqual(row["AP"], 1.0)
                     self.assertIn("YOLOv10n", results["run"]["note"])
                     self.assertTrue((output_dir / "predictions.coco.json").exists())
+
+    def test_sync_measurements_report_completed_requests_without_changing_schema(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+        progress_counts = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            output_dir = root / "outputs"
+            _write_fake_coco_sample(data_dir)
+            model = config["models"][0]
+            artifact_path = expected_artifact_path(models_dir, model, "onnx")
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_bytes(b"fake-onnx")
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=output_dir,
+                selection=BenchmarkSelection("yolov8n", "onnxruntime", "cpu", "sync"),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=3,
+                session_factory=FakeRuntimeAdapter,
+                progress_callback=progress_counts.append,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(progress_counts, [1, 1, 1])
+            self.assertEqual(sum(progress_counts), 3)
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["iterations"], 3)
+            self.assertEqual(row["AP"], 1.0)
+            self.assertEqual(set(row), set(RESULT_FIELDS))
+
+    def test_threaded_async_measurements_report_completed_requests(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+        progress_counts = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            output_dir = root / "outputs"
+            _write_fake_coco_sample(data_dir)
+            model = config["models"][0]
+            artifact_path = expected_artifact_path(models_dir, model, "onnx")
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_bytes(b"fake-onnx")
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=output_dir,
+                selection=BenchmarkSelection(
+                    "yolov8n",
+                    "onnxruntime",
+                    "cpu",
+                    "async",
+                    concurrency=2,
+                ),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=5,
+                session_factory=FakeRuntimeAdapter,
+                progress_callback=progress_counts.append,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(sum(progress_counts), 5)
+            self.assertTrue(all(count >= 1 for count in progress_counts))
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["iterations"], 5)
+            self.assertEqual(row["AP50"], 1.0)
+            self.assertEqual(set(row), set(RESULT_FIELDS))
+
+    def test_native_async_measurements_report_completed_requests(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+        progress_counts = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            output_dir = root / "outputs"
+            _write_fake_coco_sample(data_dir)
+            model = config["models"][0]
+            artifact_path = expected_artifact_path(models_dir, model, "openvino")
+            artifact_path.mkdir(parents=True, exist_ok=True)
+            (artifact_path / "yolov8n.xml").write_text("<xml />", encoding="utf-8")
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=output_dir,
+                selection=BenchmarkSelection(
+                    "yolov8n",
+                    "openvino",
+                    "cpu",
+                    "async",
+                    concurrency=2,
+                ),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=4,
+                session_factory=FakeRuntimeAdapter,
+                progress_callback=progress_counts.append,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(progress_counts, [1, 1, 1, 1])
+            self.assertEqual(sum(progress_counts), 4)
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["iterations"], 4)
+            self.assertEqual(row["APs"], 1.0)
+            self.assertEqual(set(row), set(RESULT_FIELDS))
 
 
 def _write_fake_coco_sample(data_dir: Path) -> None:

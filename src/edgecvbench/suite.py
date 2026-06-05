@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import sys
 from datetime import datetime, timezone
+from importlib import import_module
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from typing import Any, Callable, TextIO
 
 from .benchmark import BenchmarkError, BenchmarkSelection
@@ -32,15 +33,15 @@ def run_benchmark_suite(
     results_rows = []
     run_outputs = []
     reserved_run_dirs: set[Path] = set()
-    progress = ProgressReporter(getattr(args, "progress", "auto"))
     total_rows = len(rows)
+    progress = ProgressReporter(getattr(args, "progress", "auto"), total_rows=total_rows)
 
     for row_index, row in enumerate(rows, start=1):
         progress.emit("start", row_index, total_rows, row, "running")
         result_row = suite_preflight_row(config, args, row)
         if result_row is not None:
             results_rows.append(result_row)
-            progress.emit("finish", row_index, total_rows, row, result_row["status"])
+            progress.emit("finish", row_index, total_rows, row, result_row["status"], result_row)
             continue
 
         selection = selection_from_row(row)
@@ -54,24 +55,29 @@ def run_benchmark_suite(
             dry_row["run_output_dir"] = str(output_dir)
             results_rows.append(dry_row)
             run_outputs.append(str(output_dir))
-            progress.emit("finish", row_index, total_rows, row, dry_row["status"])
+            progress.emit("finish", row_index, total_rows, row, dry_row["status"], dry_row)
             continue
+
+        progress.start_requests(row, _measurement_iterations(config, args))
+        run_kwargs = {
+            "data_dir": args.data_dir,
+            "models_dir": args.models_dir,
+            "output_dir": output_dir,
+            "selection": selection,
+            "max_images": args.max_images,
+            "warmup_iterations": args.warmup_iterations,
+            "measurement_iterations": args.measurement_iterations,
+        }
+        request_callback = progress.request_callback()
+        if request_callback is not None:
+            run_kwargs["progress_callback"] = request_callback
 
         try:
             run_results = progress.call_with_heartbeat(
                 row_index,
                 total_rows,
                 row,
-                lambda: run_benchmark_func(
-                    config,
-                    data_dir=args.data_dir,
-                    models_dir=args.models_dir,
-                    output_dir=output_dir,
-                    selection=selection,
-                    max_images=args.max_images,
-                    warmup_iterations=args.warmup_iterations,
-                    measurement_iterations=args.measurement_iterations,
-                ),
+                lambda: run_benchmark_func(config, **run_kwargs),
             )
         except BenchmarkError as exc:
             failed_row = with_empty_metrics(row)
@@ -79,7 +85,7 @@ def run_benchmark_suite(
             failed_row["reason"] = str(exc)
             failed_row["run_output_dir"] = str(output_dir)
             results_rows.append(failed_row)
-            progress.emit("finish", row_index, total_rows, row, failed_row["status"])
+            progress.emit("finish", row_index, total_rows, row, failed_row["status"], failed_row)
             continue
 
         write_json(output_dir / "results.json", run_results)
@@ -88,8 +94,9 @@ def run_benchmark_suite(
         run_row["run_output_dir"] = str(output_dir)
         results_rows.append(run_row)
         run_outputs.append(str(output_dir))
-        progress.emit("finish", row_index, total_rows, row, run_row["status"])
+        progress.emit("finish", row_index, total_rows, row, run_row["status"], run_row)
 
+    progress.close()
     suite_results = {
         "schema_version": 1,
         "run": {
@@ -118,12 +125,24 @@ class ProgressReporter:
         self,
         mode: str,
         *,
+        total_rows: int,
         stream: TextIO | None = None,
         heartbeat_seconds: int = 60,
+        inner_update_every: int = 10,
     ) -> None:
         self.stream = stream or sys.stderr
         self.mode = self._resolve_mode(mode)
         self.heartbeat_seconds = heartbeat_seconds
+        self.inner_update_every = inner_update_every
+        self._tqdm = self._load_tqdm() if self.mode == "tqdm" else None
+        self._outer_bar = (
+            self._tqdm(total=total_rows, desc="suite rows", unit="rows", file=self.stream)
+            if self._tqdm is not None
+            else None
+        )
+        self._inner_bar: Any | None = None
+        self._inner_pending = 0
+        self._inner_lock = Lock()
 
     def emit(
         self,
@@ -132,8 +151,18 @@ class ProgressReporter:
         total_rows: int,
         row: dict[str, Any],
         status: str,
+        result_row: dict[str, Any] | None = None,
     ) -> None:
         if self.mode == "off":
+            return
+        if self.mode == "tqdm":
+            if event == "start" and self._outer_bar is not None:
+                self._outer_bar.set_description(self._row_description(row))
+            elif event == "finish":
+                self.finish_requests()
+                if self._outer_bar is not None:
+                    self._outer_bar.set_postfix(self._postfix(status, result_row), refresh=True)
+                    self._outer_bar.update(1)
             return
 
         payload = {
@@ -168,7 +197,7 @@ class ProgressReporter:
         row: dict[str, Any],
         func: Callable[[], dict[str, Any]],
     ) -> dict[str, Any]:
-        if self.mode == "off":
+        if self.mode in {"off", "tqdm"}:
             return func()
 
         stop = Event()
@@ -189,6 +218,84 @@ class ProgressReporter:
         if mode == "auto":
             return "plain" if self.stream.isatty() else "off"
         return mode
+
+    def start_requests(self, row: dict[str, Any], total_requests: int) -> None:
+        if self.mode != "tqdm" or self._tqdm is None:
+            return
+        self.finish_requests()
+        with self._inner_lock:
+            self._inner_pending = 0
+            self._inner_bar = self._tqdm(
+                total=total_requests,
+                desc=self._row_description(row),
+                unit="requests",
+                file=self.stream,
+                leave=False,
+            )
+
+    def request_callback(self) -> Callable[[int], None] | None:
+        if self.mode != "tqdm":
+            return None
+
+        def update(completed: int) -> None:
+            self.request_completed(completed)
+
+        return update
+
+    def request_completed(self, completed: int) -> None:
+        if completed < 1:
+            return
+        with self._inner_lock:
+            if self._inner_bar is None:
+                return
+            self._inner_pending += completed
+            if self._inner_pending >= self.inner_update_every:
+                self._inner_bar.update(self._inner_pending)
+                self._inner_pending = 0
+
+    def finish_requests(self) -> None:
+        if self.mode != "tqdm":
+            return
+        with self._inner_lock:
+            if self._inner_bar is None:
+                return
+            if self._inner_pending:
+                self._inner_bar.update(self._inner_pending)
+                self._inner_pending = 0
+            remaining = self._inner_bar.total - self._inner_bar.n
+            if remaining > 0:
+                self._inner_bar.update(remaining)
+            self._inner_bar.close()
+            self._inner_bar = None
+
+    def close(self) -> None:
+        self.finish_requests()
+        if self._outer_bar is not None:
+            self._outer_bar.close()
+            self._outer_bar = None
+
+    def _load_tqdm(self) -> Any:
+        try:
+            return import_module("tqdm").tqdm
+        except ImportError as exc:
+            raise BenchmarkError(
+                "tqdm progress requires: python -m pip install -e '.[progress]'"
+            ) from exc
+
+    def _row_description(self, row: dict[str, Any]) -> str:
+        return (
+            f"{row['model']}/{row['runtime']}/{row['device']}/{row['mode']} "
+            f"c={row['concurrency']}"
+        )
+
+    def _postfix(self, status: str, result_row: dict[str, Any] | None) -> dict[str, Any]:
+        result_row = result_row or {}
+        return {
+            "status": status,
+            "AP": result_row.get("AP", ""),
+            "latency_mean_ms": result_row.get("latency_mean_ms", ""),
+            "throughput_fps": result_row.get("throughput_fps", ""),
+        }
 
 
 def build_dry_run_results(
@@ -211,6 +318,12 @@ def build_dry_run_results(
         "summary": summarize_rows(config, rows),
         "results": rows,
     }
+
+
+def _measurement_iterations(config: dict[str, Any], args: Any) -> int:
+    if args.measurement_iterations is not None:
+        return int(args.measurement_iterations)
+    return int(config["execution"]["measurement_iterations"])
 
 
 def with_empty_metrics(row: dict[str, Any]) -> dict[str, Any]:
