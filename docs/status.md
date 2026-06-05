@@ -138,9 +138,13 @@ Smoke runs are useful for validating the pipeline, but they should not be presen
 
 Latest 100-image `YOLOv8n` runtime validation summary: [YOLOv8n Validation Results](yolov8n-validation-results.md).
 
+Latest 100-image `YOLOv10n` runtime validation summary: [YOLOv10n Validation Results](yolov10n-validation-results.md).
+
 Full COCO val2017 `YOLOv8n` benchmark summary: [YOLOv8n COCO val2017 Results](yolov8n-coco-val2017-results.md).
 
 The 100-image validation run has already validated the implemented `YOLOv8n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The full COCO val2017 run has now established the publishable `YOLOv8n` baseline for the implemented runtime matrix.
+
+The 100-image validation run has also validated the implemented `YOLOv10n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The next major `YOLOv10n` milestone is the full publishable COCO val2017 benchmark run.
 
 ## Remaining YOLOv8n Goals
 
@@ -158,7 +162,6 @@ Polish:
 
 After the `YOLOv8n` runtime matrix is complete:
 
-- validate the `YOLOv10n` runtime matrix with a smoke run
 - run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - add `RT-DETR-L` weight download/export/inference paths
 - run the full v1 matrix

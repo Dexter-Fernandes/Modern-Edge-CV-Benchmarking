@@ -49,7 +49,37 @@ class DetectionPipelineTest(unittest.TestCase):
         self.assertAlmostEqual(detections[0]["score"], 0.9, places=5)
         self.assertEqual(detections[0]["bbox"], [288.0, 288.0, 64.0, 64.0])
 
+    def test_postprocess_yolo_xyxy_class_output_returns_coco_prediction(self) -> None:
+        output = detection.np.array(
+            [
+                [
+                    [10.0, 20.0, 50.0, 80.0, 0.9, 0.0],
+                    [100.0, 120.0, 150.0, 180.0, 0.1, 2.0],
+                ]
+            ],
+            dtype=detection.np.float32,
+        )
+
+        detections = postprocess_yolo_output(
+            [output],
+            LetterboxInfo(
+                ratio=1.0,
+                pad_x=0,
+                pad_y=0,
+                original_width=640,
+                original_height=640,
+                input_size=640,
+            ),
+            confidence_threshold=0.25,
+            iou_threshold=0.7,
+            max_detections=300,
+        )
+
+        self.assertEqual(len(detections), 1)
+        self.assertEqual(detections[0]["category_id"], 1)
+        self.assertAlmostEqual(detections[0]["score"], 0.9, places=5)
+        self.assertEqual(detections[0]["bbox"], [10.0, 20.0, 40.0, 60.0])
+
 
 if __name__ == "__main__":
     unittest.main()
-
