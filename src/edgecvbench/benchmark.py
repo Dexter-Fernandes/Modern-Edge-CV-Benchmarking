@@ -166,13 +166,8 @@ def _run_yolo_detection(
         else runtime_plan.adapter_factory(artifact_path)
     )
 
-    prepared = []
-    for record in records:
-        tensor, info = preprocess_image(record.path, input_size)
-        prepared.append((record, tensor, info))
-
     for index in range(warmups):
-        _, tensor, _ = prepared[index % len(prepared)]
+        tensor, _ = preprocess_image(records[index % len(records)].path, input_size)
         adapter.infer(tensor)
 
     if mode == "sync":
