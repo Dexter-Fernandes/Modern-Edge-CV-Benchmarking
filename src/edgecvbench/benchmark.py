@@ -106,11 +106,12 @@ def run_benchmark(
         raise BenchmarkError(f"Runtime {selection.runtime} currently supports modes: {supported_modes}")
 
     try:
-        return _run_yolov8n_cpu_detection(
+        return _run_yolo_detection(
             config,
             data_dir=Path(data_dir),
             models_dir=Path(models_dir),
             output_dir=Path(output_dir),
+            model_id=selection.model,
             runtime_plan=runtime_plan,
             mode=selection.mode,
             concurrency=selection.concurrency,
@@ -123,12 +124,13 @@ def run_benchmark(
         raise BenchmarkError(str(exc)) from exc
 
 
-def _run_yolov8n_cpu_detection(
+def _run_yolo_detection(
     config: dict[str, Any],
     *,
     data_dir: Path,
     models_dir: Path,
     output_dir: Path,
+    model_id: str,
     runtime_plan: RuntimePlan,
     mode: str,
     concurrency: int,
@@ -137,11 +139,11 @@ def _run_yolov8n_cpu_detection(
     measurement_iterations: int | None,
     session_factory: Callable[[Path], Any] | None,
 ) -> dict[str, Any]:
-    model_config = _model_config(config, "yolov8n")
+    model_config = _model_config(config, model_id)
     artifact_path = expected_artifact_path(models_dir, model_config, runtime_plan.artifact)
     if not artifact_path.exists():
         raise BenchmarkError(
-            f"Missing YOLOv8n {runtime_plan.artifact} artifact: {artifact_path}. "
+            f"Missing {model_config['display_name']} {runtime_plan.artifact} artifact: {artifact_path}. "
             f"Run prepare-models with --download --export {runtime_plan.artifact} first."
         )
 
@@ -234,7 +236,7 @@ def _run_yolov8n_cpu_detection(
         raise BenchmarkError(str(exc)) from exc
 
     row = {
-        "model": "yolov8n",
+        "model": model_id,
         "runtime": runtime_plan.runtime,
         "device": runtime_plan.device,
         "mode": mode,
@@ -272,7 +274,8 @@ def _run_yolov8n_cpu_detection(
             "kind": "benchmark",
             "created_at": datetime.now(timezone.utc).isoformat(),
             "note": (
-                f"YOLOv8n {runtime_plan.display_name} {runtime_plan.device.upper()} {mode} inference"
+                f"{model_config['display_name']} {runtime_plan.display_name} "
+                f"{runtime_plan.device.upper()} {mode} inference"
                 f" at concurrency {concurrency}."
             ),
         },

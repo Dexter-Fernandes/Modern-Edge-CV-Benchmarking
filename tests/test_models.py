@@ -73,6 +73,24 @@ class ModelPreparationTest(unittest.TestCase):
         self.assertEqual([model["id"] for model in manifest["models"]], ["yolov8n"])
         self.assertTrue(all(item.startswith("yolov8n:") for item in manifest["missing"]))
 
+    def test_yolov10n_model_selection_reports_expected_artifacts(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = prepare_models(config, tmp, model_ids=["yolov10n"])
+
+        self.assertEqual(manifest["selected_models"], ["yolov10n"])
+        self.assertEqual([model["id"] for model in manifest["models"]], ["yolov10n"])
+        self.assertEqual(
+            manifest["missing"],
+            [
+                "yolov10n:weights/yolov10n.pt",
+                "yolov10n:artifacts/yolov10n/yolov10n.onnx",
+                "yolov10n:artifacts/yolov10n/openvino",
+                "yolov10n:artifacts/yolov10n/yolov10n.engine",
+            ],
+        )
+
     def test_unknown_model_selection_fails(self) -> None:
         config = load_config(ROOT / "configs" / "detection_v1.yaml")
 

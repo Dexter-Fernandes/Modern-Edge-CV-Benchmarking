@@ -8,7 +8,7 @@ The project is in v1 development. It is not yet a completed benchmark and does n
 
 Current focus:
 
-- complete the `YOLOv8n` deployment benchmark across CPU and NVIDIA GPU runtimes
+- extend the deployment benchmark from `YOLOv8n` to the remaining v1 models
 - keep the benchmark Docker-first and reproducible
 - run suites safely across machines with different hardware
 - record unsupported or unavailable combinations as skipped rows with clear reasons
@@ -26,13 +26,24 @@ Current `YOLOv8n` paths:
 - TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
 - TensorRT CUDA async, using the TensorRT `.engine` artifact path
 
+Current `YOLOv10n` paths:
+
+- ONNX Runtime CPU sync
+- ONNX Runtime CPU async
+- ONNX Runtime CUDA sync, with graceful CUDA provider availability detection
+- ONNX Runtime CUDA async, with threaded async execution matching ONNX Runtime CPU async behavior
+- OpenVINO CPU sync
+- OpenVINO CPU async via `AsyncInferQueue`
+- TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
+- TensorRT CUDA async, using the TensorRT `.engine` artifact path
+
 Implemented benchmark infrastructure:
 
 - Python package and CLI entrypoint
 - v1 detection config at `configs/detection_v1.yaml`
 - COCO val2017 validation/download support
 - model cache validation with opt-in weight download/export
-- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n`
+- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n` and `YOLOv10n`
 - COCO-format prediction output
 - COCO AP metrics: `AP`, `AP50`, `AP75`, `APs`, `APm`, `APl`
 - latency and throughput reporting
@@ -63,15 +74,15 @@ Configured v1 models:
 - `YOLOv10n`
 - `RT-DETR-L`
 
-Only `YOLOv8n` has implemented inference paths right now. `YOLOv10n` and `RT-DETR-L` are configured for future expansion.
+`YOLOv8n` and `YOLOv10n` have implemented inference paths right now. `RT-DETR-L` is configured for future expansion.
 
 ## Runtime Matrix Status
 
 | Runtime | CPU | NVIDIA GPU | Sync | Async |
 | --- | --- | --- | --- | --- |
-| OpenVINO | Implemented for `YOLOv8n` | Not v1 target | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
-| ONNX Runtime | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` via CUDA Execution Provider | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
-| TensorRT | Not applicable | Implemented for `YOLOv8n` via TensorRT engine | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
+| OpenVINO | Implemented for `YOLOv8n` and `YOLOv10n` | Not v1 target | Implemented for `YOLOv8n` and `YOLOv10n` | Implemented for `YOLOv8n` and `YOLOv10n` |
+| ONNX Runtime | Implemented for `YOLOv8n` and `YOLOv10n` | Implemented for `YOLOv8n` and `YOLOv10n` via CUDA Execution Provider | Implemented for `YOLOv8n` and `YOLOv10n` | Implemented for `YOLOv8n` and `YOLOv10n` |
+| TensorRT | Not applicable | Implemented for `YOLOv8n` and `YOLOv10n` via TensorRT engine | Implemented for `YOLOv8n` and `YOLOv10n` | Implemented for `YOLOv8n` and `YOLOv10n` |
 
 ## Core Commands
 
@@ -147,7 +158,8 @@ Polish:
 
 After the `YOLOv8n` runtime matrix is complete:
 
-- add `YOLOv10n` weight download/export/inference paths
+- validate the `YOLOv10n` runtime matrix with a smoke run
+- run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - add `RT-DETR-L` weight download/export/inference paths
 - run the full v1 matrix
 - publish the first complete detection benchmark report

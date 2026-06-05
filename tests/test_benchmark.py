@@ -375,6 +375,62 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
             self.assertEqual(row["APs"], 1.0)
             self.assertGreater(row["throughput_fps"], 0)
 
+    def test_yolov10n_supported_runtime_matrix_with_fake_session(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+        matrix = (
+            ("onnxruntime", "cpu", "sync", 1, "onnx"),
+            ("onnxruntime", "cpu", "async", 2, "onnx"),
+            ("onnxruntime", "cuda", "sync", 1, "onnx"),
+            ("onnxruntime", "cuda", "async", 2, "onnx"),
+            ("openvino", "cpu", "sync", 1, "openvino"),
+            ("openvino", "cpu", "async", 2, "openvino"),
+            ("tensorrt", "cuda", "sync", 1, "tensorrt"),
+            ("tensorrt", "cuda", "async", 2, "tensorrt"),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            _write_fake_coco_sample(data_dir)
+            model = _model_by_id(config, "yolov10n")
+            _write_fake_artifacts(models_dir, model)
+
+            for runtime, device, mode, concurrency, artifact in matrix:
+                with self.subTest(runtime=runtime, device=device, mode=mode):
+                    output_dir = root / "outputs" / f"{runtime}-{device}-{mode}"
+                    results = run_benchmark(
+                        config,
+                        data_dir=data_dir,
+                        models_dir=models_dir,
+                        output_dir=output_dir,
+                        selection=BenchmarkSelection(
+                            "yolov10n",
+                            runtime,
+                            device,
+                            mode,
+                            concurrency=concurrency,
+                        ),
+                        max_images=1,
+                        warmup_iterations=1,
+                        measurement_iterations=2,
+                        session_factory=FakeRuntimeAdapter,
+                    )
+
+                    row = results["results"][0]
+                    self.assertEqual(row["status"], "completed")
+                    self.assertEqual(row["model"], "yolov10n")
+                    self.assertEqual(row["runtime"], runtime)
+                    self.assertEqual(row["device"], device)
+                    self.assertEqual(row["mode"], mode)
+                    self.assertEqual(row["concurrency"], concurrency)
+                    self.assertEqual(row["artifact"], artifact)
+                    self.assertEqual(row["evaluation_images"], 1)
+                    self.assertEqual(row["detections"], 1)
+                    self.assertEqual(row["AP"], 1.0)
+                    self.assertIn("YOLOv10n", results["run"]["note"])
+                    self.assertTrue((output_dir / "predictions.coco.json").exists())
+
 
 def _write_fake_coco_sample(data_dir: Path) -> None:
     image_dir = data_dir / "coco" / "val2017"
@@ -403,6 +459,24 @@ def _write_fake_coco_sample(data_dir: Path) -> None:
     }
     with (annotation_dir / "instances_val2017.json").open("w", encoding="utf-8") as handle:
         json.dump(annotations, handle)
+
+
+def _model_by_id(config: dict, model_id: str) -> dict:
+    for model in config["models"]:
+        if model["id"] == model_id:
+            return model
+    raise AssertionError(f"Missing model in test config: {model_id}")
+
+
+def _write_fake_artifacts(models_dir: Path, model: dict) -> None:
+    for export_format in model["exports"]:
+        artifact_path = expected_artifact_path(models_dir, model, export_format)
+        if export_format == "openvino":
+            artifact_path.mkdir(parents=True, exist_ok=True)
+            (artifact_path / f"{model['id']}.xml").write_text("<xml />", encoding="utf-8")
+        else:
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_bytes(b"fake-artifact")
 
 
 if __name__ == "__main__":

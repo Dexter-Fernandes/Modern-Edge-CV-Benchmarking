@@ -145,7 +145,6 @@ def suite_preflight_row(
 
     if (
         not args.dry_run
-        and row["model"] == "yolov8n"
         and row["runtime"] == "onnxruntime"
         and row["device"] == "cuda"
     ):
@@ -155,7 +154,6 @@ def suite_preflight_row(
 
     if (
         not args.dry_run
-        and row["model"] == "yolov8n"
         and row["runtime"] == "tensorrt"
         and row["device"] == "cuda"
     ):
@@ -165,7 +163,6 @@ def suite_preflight_row(
 
     if (
         args.dry_run
-        and row["model"] == "yolov8n"
         and row["runtime"] in {"onnxruntime", "tensorrt"}
         and row["device"] == "cuda"
     ):

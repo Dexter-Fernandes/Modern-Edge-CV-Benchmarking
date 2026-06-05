@@ -24,6 +24,14 @@ Implemented paths:
 - `YOLOv8n` OpenVINO CPU async
 - `YOLOv8n` TensorRT CUDA sync
 - `YOLOv8n` TensorRT CUDA async
+- `YOLOv10n` ONNX Runtime CPU sync
+- `YOLOv10n` ONNX Runtime CPU async
+- `YOLOv10n` ONNX Runtime CUDA sync
+- `YOLOv10n` ONNX Runtime CUDA async
+- `YOLOv10n` OpenVINO CPU sync
+- `YOLOv10n` OpenVINO CPU async
+- `YOLOv10n` TensorRT CUDA sync
+- `YOLOv10n` TensorRT CUDA async
 
 Implemented infrastructure:
 
@@ -110,12 +118,11 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Run the full publishable COCO val2017 benchmark for the implemented `YOLOv8n` runtime matrix.
+Validate and benchmark the implemented `YOLOv10n` runtime matrix.
 
 Near-term requirements:
 
 - keep `benchmark-suite` from crashing on machines without GPU support
-- use the full COCO val2017 split
 - keep warmup/measurement settings consistent across rows
 - preserve recorded system metadata and runtime/library versions
 - update README/status docs only where needed
@@ -124,5 +131,5 @@ Near-term requirements:
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md, docs/status.md, and story.md. Next milestone: plan the full publishable COCO val2017 benchmark for YOLOv8n. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: validate the implemented YOLOv10n runtime matrix. Plan first, no code.
 ```
