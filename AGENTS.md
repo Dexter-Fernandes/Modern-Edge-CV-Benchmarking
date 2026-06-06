@@ -10,6 +10,7 @@ V1 is detection-only. Configured models:
 
 - `YOLOv8n`
 - `YOLOv10n`
+- `YOLO26n`
 - `RT-DETR-L`
 
 ## Current State
@@ -32,6 +33,14 @@ Implemented paths:
 - `YOLOv10n` OpenVINO CPU async
 - `YOLOv10n` TensorRT CUDA sync
 - `YOLOv10n` TensorRT CUDA async
+- `YOLO26n` ONNX Runtime CPU sync
+- `YOLO26n` ONNX Runtime CPU async
+- `YOLO26n` ONNX Runtime CUDA sync
+- `YOLO26n` ONNX Runtime CUDA async
+- `YOLO26n` OpenVINO CPU sync
+- `YOLO26n` OpenVINO CPU async
+- `YOLO26n` TensorRT CUDA sync
+- `YOLO26n` TensorRT CUDA async
 - `RT-DETR-L` ONNX Runtime CPU sync
 - `RT-DETR-L` ONNX Runtime CPU async
 - `RT-DETR-L` ONNX Runtime CUDA sync
@@ -55,7 +64,7 @@ Implemented infrastructure:
 - highlighted Markdown reports
 - runtime/library version fields in result rows
 - system metadata in `system.json`
-- model-family routing for YOLO-family and transformer-detector postprocessing
+- model-family routing for YOLO-family, YOLO end-to-end, and transformer-detector postprocessing
 - artifact-backed `RT-DETR-L` smoke validation across all configured v1 runtime rows
 
 Detailed status lives in `docs/status.md`.
@@ -130,7 +139,7 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Run the full publishable COCO val2017 benchmark for `YOLOv10n`.
+Smoke-validate `YOLO26n` after exporting artifacts.
 
 Near-term requirements:
 
@@ -142,10 +151,11 @@ Near-term requirements:
 
 Benchmark follow-up:
 
+- run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - run the full v1 matrix after publishable `YOLOv10n` validation
 
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md, docs/status.md, and story.md. Next milestone: run the full publishable COCO val2017 benchmark for YOLOv10n. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: export and smoke-validate YOLO26n artifacts. Plan first, no code.
 ```

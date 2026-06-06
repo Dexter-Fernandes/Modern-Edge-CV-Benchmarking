@@ -8,7 +8,7 @@ The project is in v1 development. It is not yet a completed benchmark and does n
 
 Current focus:
 
-- run the full publishable COCO val2017 benchmark for `YOLOv10n`
+- smoke-validate `YOLO26n` after local artifacts are exported
 - keep the benchmark Docker-first and reproducible
 - run suites safely across machines with different hardware
 - record unsupported or unavailable combinations as skipped rows with clear reasons
@@ -37,6 +37,17 @@ Current `YOLOv10n` paths:
 - TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
 - TensorRT CUDA async, using the TensorRT `.engine` artifact path
 
+Current `YOLO26n` paths:
+
+- ONNX Runtime CPU sync
+- ONNX Runtime CPU async
+- ONNX Runtime CUDA sync, with graceful CUDA provider availability detection
+- ONNX Runtime CUDA async, with threaded async execution matching ONNX Runtime CPU async behavior
+- OpenVINO CPU sync
+- OpenVINO CPU async via `AsyncInferQueue`
+- TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
+- TensorRT CUDA async, using the TensorRT `.engine` artifact path
+
 Current `RT-DETR-L` paths:
 
 - ONNX Runtime CPU sync
@@ -54,8 +65,8 @@ Implemented benchmark infrastructure:
 - v1 detection config at `configs/detection_v1.yaml`
 - COCO val2017 validation/download support
 - model cache validation with opt-in weight download/export
-- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n`, `YOLOv10n`, and `RT-DETR-L`
-- model-family routing for YOLO-family and transformer-detector postprocessing
+- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L`
+- model-family routing for YOLO-family, YOLO end-to-end, and transformer-detector postprocessing
 - COCO-format prediction output
 - COCO AP metrics: `AP`, `AP50`, `AP75`, `APs`, `APm`, `APl`
 - latency and throughput reporting
@@ -86,16 +97,17 @@ Configured v1 models:
 
 - `YOLOv8n`
 - `YOLOv10n`
+- `YOLO26n`
 - `RT-DETR-L`
 
-`YOLOv8n`, `YOLOv10n`, and `RT-DETR-L` have implemented inference paths right now. `RT-DETR-L` uses transformer-detector preprocessing and postprocessing, and its full configured runtime matrix has passed artifact-backed smoke validation.
+`YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` have implemented inference paths right now. `YOLO26n` uses YOLO26's default end-to-end detection head and still needs local smoke validation after artifacts are exported. `RT-DETR-L` uses transformer-detector preprocessing and postprocessing, and its full configured runtime matrix has passed artifact-backed smoke validation.
 
 ## Runtime Matrix Status
 
 | Runtime | CPU | NVIDIA GPU | Sync | Async |
 | --- | --- | --- | --- | --- |
-| OpenVINO | Implemented for `YOLOv8n`, `YOLOv10n`, and `RT-DETR-L` | Not v1 target | Implemented for all v1 models | Implemented for all v1 models |
-| ONNX Runtime | Implemented for `YOLOv8n`, `YOLOv10n`, and `RT-DETR-L` | Implemented for all v1 models via CUDA Execution Provider | Implemented for all v1 models | Implemented for all v1 models |
+| OpenVINO | Implemented for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` | Not v1 target | Implemented for all v1 models | Implemented for all v1 models |
+| ONNX Runtime | Implemented for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` | Implemented for all v1 models via CUDA Execution Provider | Implemented for all v1 models | Implemented for all v1 models |
 | TensorRT | Not applicable | Implemented for all v1 models via TensorRT engine | Implemented for all v1 models | Implemented for all v1 models |
 
 ## Core Commands
@@ -178,10 +190,11 @@ Polish:
 
 Next code-enablement milestone:
 
-- no new model/runtime enablement milestone is active; the configured v1 model/runtime paths are implemented
+- smoke-validate `YOLO26n` across exported local artifacts
 
 Benchmark milestones:
 
+- smoke-validate `YOLO26n` after artifacts are exported
 - run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - run the full v1 matrix
 - publish the first complete detection benchmark report

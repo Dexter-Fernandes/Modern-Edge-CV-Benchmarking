@@ -14,10 +14,10 @@ class DetectionV1ConfigTest(unittest.TestCase):
         summary = summarize_config(config)
         matrix = expand_benchmark_matrix(config)
 
-        self.assertEqual(summary["model_count"], 3)
+        self.assertEqual(summary["model_count"], 4)
         self.assertEqual(summary["runtime_count"], 3)
         self.assertEqual(summary["skipped_rows"], 0)
-        self.assertEqual(len(matrix), 60)
+        self.assertEqual(len(matrix), 80)
 
 
 if __name__ == "__main__":

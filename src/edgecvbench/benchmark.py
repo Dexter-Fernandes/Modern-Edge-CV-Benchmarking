@@ -14,6 +14,7 @@ from .config import summarize_config
 from .detection import (
     load_coco_image_records,
     postprocess_rtdetr_output,
+    postprocess_yolo_end2end_output,
     postprocess_yolo_output,
     preprocess_image,
     preprocess_rtdetr_image,
@@ -568,6 +569,8 @@ def _model_config(config: dict[str, Any], model_id: str) -> dict[str, Any]:
 def _model_family_functions(model_config: dict[str, Any]) -> tuple[PreprocessFunc, PostprocessFunc]:
     family = model_config.get("family", "yolo")
     if family == "yolo":
+        if model_config.get("head") == "end2end":
+            return preprocess_image, postprocess_yolo_end2end_output
         return preprocess_image, postprocess_yolo_output
     if family == "transformer_detector":
         return preprocess_rtdetr_image, postprocess_rtdetr_output

@@ -7,6 +7,7 @@ from edgecvbench.detection import (
     LetterboxInfo,
     ScaleFillInfo,
     postprocess_rtdetr_output,
+    postprocess_yolo_end2end_output,
     postprocess_yolo_output,
     preprocess_image,
     preprocess_rtdetr_image,
@@ -100,6 +101,69 @@ class DetectionPipelineTest(unittest.TestCase):
         self.assertEqual(detections[0]["category_id"], 1)
         self.assertAlmostEqual(detections[0]["score"], 0.9, places=5)
         self.assertEqual(detections[0]["bbox"], [10.0, 20.0, 40.0, 60.0])
+
+    def test_postprocess_yolo_end2end_output_returns_coco_prediction_without_nms(self) -> None:
+        output = detection.np.array(
+            [
+                [
+                    [10.0, 20.0, 50.0, 80.0, 0.9, 0.0],
+                    [12.0, 22.0, 52.0, 82.0, 0.8, 0.0],
+                ]
+            ],
+            dtype=detection.np.float32,
+        )
+
+        detections = postprocess_yolo_end2end_output(
+            [output],
+            LetterboxInfo(
+                ratio=1.0,
+                pad_x=0,
+                pad_y=0,
+                original_width=640,
+                original_height=640,
+                input_size=640,
+            ),
+            confidence_threshold=0.25,
+            iou_threshold=0.7,
+            max_detections=300,
+        )
+
+        self.assertEqual(len(detections), 2)
+        self.assertEqual(detections[0]["category_id"], 1)
+        self.assertEqual(detections[0]["bbox"], [10.0, 20.0, 40.0, 60.0])
+        self.assertEqual(detections[1]["bbox"], [12.0, 22.0, 40.0, 60.0])
+
+    def test_postprocess_yolo_end2end_output_filters_and_clips_predictions(self) -> None:
+        output = detection.np.array(
+            [
+                [
+                    [-5.0, -5.0, 30.0, 30.0, 0.9, 2.0],
+                    [10.0, 10.0, 40.0, 40.0, 0.1, 0.0],
+                    [10.0, 10.0, 40.0, 40.0, 0.8, 99.0],
+                ]
+            ],
+            dtype=detection.np.float32,
+        )
+
+        detections = postprocess_yolo_end2end_output(
+            [output],
+            LetterboxInfo(
+                ratio=1.0,
+                pad_x=0,
+                pad_y=0,
+                original_width=20,
+                original_height=20,
+                input_size=640,
+            ),
+            confidence_threshold=0.25,
+            iou_threshold=0.7,
+            max_detections=300,
+        )
+
+        self.assertEqual(len(detections), 1)
+        self.assertEqual(detections[0]["category_id"], 3)
+        self.assertAlmostEqual(detections[0]["score"], 0.9, places=5)
+        self.assertEqual(detections[0]["bbox"], [0.0, 0.0, 20.0, 20.0])
 
     def test_postprocess_rtdetr_output_returns_coco_prediction(self) -> None:
         output = detection.np.array(

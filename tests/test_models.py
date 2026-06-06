@@ -55,7 +55,7 @@ class ModelPreparationTest(unittest.TestCase):
 
         self.assertEqual(manifest["status"], "ready")
         self.assertEqual(manifest["missing"], [])
-        self.assertEqual(len(manifest["models"]), 3)
+        self.assertEqual(len(manifest["models"]), 4)
 
     def test_export_format_normalization_expands_all_and_deduplicates(self) -> None:
         self.assertEqual(
@@ -88,6 +88,24 @@ class ModelPreparationTest(unittest.TestCase):
                 "yolov10n:artifacts/yolov10n/yolov10n.onnx",
                 "yolov10n:artifacts/yolov10n/openvino",
                 "yolov10n:artifacts/yolov10n/yolov10n.engine",
+            ],
+        )
+
+    def test_yolo26n_model_selection_reports_expected_artifacts(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = prepare_models(config, tmp, model_ids=["yolo26n"])
+
+        self.assertEqual(manifest["selected_models"], ["yolo26n"])
+        self.assertEqual([model["id"] for model in manifest["models"]], ["yolo26n"])
+        self.assertEqual(
+            manifest["missing"],
+            [
+                "yolo26n:weights/yolo26n.pt",
+                "yolo26n:artifacts/yolo26n/yolo26n.onnx",
+                "yolo26n:artifacts/yolo26n/openvino",
+                "yolo26n:artifacts/yolo26n/yolo26n.engine",
             ],
         )
 

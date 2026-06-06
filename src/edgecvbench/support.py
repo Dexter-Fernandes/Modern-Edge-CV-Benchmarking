@@ -12,7 +12,7 @@ class BenchmarkPath:
     mode: str
 
 
-IMPLEMENTED_MODELS = ("yolov8n", "yolov10n", "rtdetr-l")
+IMPLEMENTED_MODELS = ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l")
 IMPLEMENTED_RUNTIME_DEVICE_MODES = (
     ("onnxruntime", "cpu", "sync"),
     ("onnxruntime", "cpu", "async"),
