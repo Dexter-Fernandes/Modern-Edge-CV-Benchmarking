@@ -6,7 +6,7 @@ The project is being designed around one practical question: which detection mod
 
 ## Current Status
 
-This repository is still in active v1 development and does not publish final benchmark results yet. `YOLOv8n` and `YOLOv10n` benchmark paths are implemented across OpenVINO CPU, ONNX Runtime CPU/CUDA, and TensorRT CUDA, with sync/async execution, COCO AP evaluation, suite-level execution, progress reporting, report highlighting, and runtime/library version fields in result rows. `RT-DETR-L` is configured but not implemented yet.
+This repository is still in active v1 development and does not publish final benchmark results yet. `YOLOv8n`, `YOLOv10n`, and `RT-DETR-L` benchmark paths are implemented across OpenVINO CPU, ONNX Runtime CPU/CUDA, and TensorRT CUDA, with sync/async execution, COCO AP evaluation, suite-level execution, progress reporting, report highlighting, and runtime/library version fields in result rows. `RT-DETR-L` uses model-family-specific preprocessing and postprocessing; smoke runs validate the pipeline but are not final publishable benchmark results.
 
 Detailed implementation status, remaining milestones, and current benchmark commands live in [docs/status.md](docs/status.md).
 

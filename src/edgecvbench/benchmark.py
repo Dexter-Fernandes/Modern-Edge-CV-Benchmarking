@@ -11,7 +11,13 @@ from threading import Lock
 from typing import Any, Callable
 
 from .config import summarize_config
-from .detection import load_coco_image_records, postprocess_yolo_output, preprocess_image
+from .detection import (
+    load_coco_image_records,
+    postprocess_rtdetr_output,
+    postprocess_yolo_output,
+    preprocess_image,
+    preprocess_rtdetr_image,
+)
 from .evaluation import EvaluationError, evaluate_coco_predictions
 from .metadata import collect_result_versions
 from .models import expected_artifact_path
@@ -30,6 +36,8 @@ from .support import (
 )
 
 ProgressCallback = Callable[[int], None]
+PreprocessFunc = Callable[[str | Path, int], tuple[Any, Any]]
+PostprocessFunc = Callable[..., list[dict[str, Any]]]
 
 
 class BenchmarkError(ValueError):
@@ -109,7 +117,7 @@ def run_benchmark(
         raise BenchmarkError(f"Runtime {selection.runtime} currently supports modes: {supported_modes}")
 
     try:
-        return _run_yolo_detection(
+        return _run_detection(
             config,
             data_dir=Path(data_dir),
             models_dir=Path(models_dir),
@@ -128,7 +136,7 @@ def run_benchmark(
         raise BenchmarkError(str(exc)) from exc
 
 
-def _run_yolo_detection(
+def _run_detection(
     config: dict[str, Any],
     *,
     data_dir: Path,
@@ -145,6 +153,7 @@ def _run_yolo_detection(
     progress_callback: ProgressCallback | None,
 ) -> dict[str, Any]:
     model_config = _model_config(config, model_id)
+    preprocess_func, postprocess_func = _model_family_functions(model_config)
     artifact_path = expected_artifact_path(models_dir, model_config, runtime_plan.artifact)
     if not artifact_path.exists():
         raise BenchmarkError(
@@ -172,7 +181,7 @@ def _run_yolo_detection(
     )
 
     for index in range(warmups):
-        tensor, _ = preprocess_image(records[index % len(records)].path, input_size)
+        tensor, _ = preprocess_func(records[index % len(records)].path, input_size)
         adapter.infer(tensor)
 
     if mode == "sync":
@@ -180,6 +189,8 @@ def _run_yolo_detection(
             records,
             adapter=adapter,
             input_size=input_size,
+            preprocess_func=preprocess_func,
+            postprocess_func=postprocess_func,
             measurements=measurements,
             confidence_threshold=confidence_threshold,
             iou_threshold=iou_threshold,
@@ -191,6 +202,8 @@ def _run_yolo_detection(
             records,
             adapter=adapter,
             input_size=input_size,
+            preprocess_func=preprocess_func,
+            postprocess_func=postprocess_func,
             measurements=measurements,
             concurrency=concurrency,
             confidence_threshold=confidence_threshold,
@@ -203,6 +216,8 @@ def _run_yolo_detection(
             records,
             adapter=adapter,
             input_size=input_size,
+            preprocess_func=preprocess_func,
+            postprocess_func=postprocess_func,
             measurements=measurements,
             concurrency=concurrency,
             confidence_threshold=confidence_threshold,
@@ -340,6 +355,8 @@ def _run_sync_measurements(
     *,
     adapter: Any,
     input_size: int,
+    preprocess_func: PreprocessFunc,
+    postprocess_func: PostprocessFunc,
     measurements: int,
     confidence_threshold: float,
     iou_threshold: float,
@@ -354,6 +371,8 @@ def _run_sync_measurements(
                 records[index % len(records)],
                 adapter=adapter,
                 input_size=input_size,
+                preprocess_func=preprocess_func,
+                postprocess_func=postprocess_func,
                 confidence_threshold=confidence_threshold,
                 iou_threshold=iou_threshold,
                 max_detections=max_detections,
@@ -369,6 +388,8 @@ def _run_async_measurements(
     *,
     adapter: Any,
     input_size: int,
+    preprocess_func: PreprocessFunc,
+    postprocess_func: PostprocessFunc,
     measurements: int,
     concurrency: int,
     confidence_threshold: float,
@@ -389,6 +410,8 @@ def _run_async_measurements(
                 record,
                 adapter=adapter,
                 input_size=input_size,
+                preprocess_func=preprocess_func,
+                postprocess_func=postprocess_func,
                 confidence_threshold=confidence_threshold,
                 iou_threshold=iou_threshold,
                 max_detections=max_detections,
@@ -419,6 +442,8 @@ def _run_native_async_measurements(
     *,
     adapter: Any,
     input_size: int,
+    preprocess_func: PreprocessFunc,
+    postprocess_func: PostprocessFunc,
     measurements: int,
     concurrency: int,
     confidence_threshold: float,
@@ -436,7 +461,7 @@ def _run_native_async_measurements(
             request_started_at = time.perf_counter()
 
             start = time.perf_counter()
-            tensor, info = preprocess_image(record.path, input_size)
+            tensor, info = preprocess_func(record.path, input_size)
             preprocess_ms = _elapsed_ms(start)
 
             state = AsyncRequestState(
@@ -453,7 +478,7 @@ def _run_native_async_measurements(
             inference_ms = _elapsed_ms(state.inference_started_at)
 
             start = time.perf_counter()
-            detections = postprocess_yolo_output(
+            detections = postprocess_func(
                 outputs,
                 state.info,
                 confidence_threshold=confidence_threshold,
@@ -497,13 +522,15 @@ def _run_detection_request(
     *,
     adapter: Any,
     input_size: int,
+    preprocess_func: PreprocessFunc,
+    postprocess_func: PostprocessFunc,
     confidence_threshold: float,
     iou_threshold: float,
     max_detections: int,
 ) -> DetectionRequestResult:
     start_total = time.perf_counter()
     start = time.perf_counter()
-    tensor, info = preprocess_image(record.path, input_size)
+    tensor, info = preprocess_func(record.path, input_size)
     preprocess_ms = _elapsed_ms(start)
 
     start = time.perf_counter()
@@ -511,7 +538,7 @@ def _run_detection_request(
     inference_ms = _elapsed_ms(start)
 
     start = time.perf_counter()
-    detections = postprocess_yolo_output(
+    detections = postprocess_func(
         outputs,
         info,
         confidence_threshold=confidence_threshold,
@@ -536,6 +563,15 @@ def _model_config(config: dict[str, Any], model_id: str) -> dict[str, Any]:
         if model["id"] == model_id:
             return model
     raise BenchmarkError(f"Unknown model in config: {model_id}")
+
+
+def _model_family_functions(model_config: dict[str, Any]) -> tuple[PreprocessFunc, PostprocessFunc]:
+    family = model_config.get("family", "yolo")
+    if family == "yolo":
+        return preprocess_image, postprocess_yolo_output
+    if family == "transformer_detector":
+        return preprocess_rtdetr_image, postprocess_rtdetr_output
+    raise BenchmarkError(f"Unsupported model family for {model_config['id']}: {family}")
 
 
 def _elapsed_ms(start: float) -> float:

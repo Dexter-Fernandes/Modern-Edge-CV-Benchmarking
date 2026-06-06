@@ -15,7 +15,7 @@ class SupportRegistryTest(unittest.TestCase):
             IMPLEMENTED_BENCHMARK_PATHS,
             frozenset(
                 BenchmarkPath(model, runtime, device, mode)
-                for model in ("yolov8n", "yolov10n")
+                for model in ("yolov8n", "yolov10n", "rtdetr-l")
                 for runtime, device, mode in (
                     ("onnxruntime", "cpu", "sync"),
                     ("onnxruntime", "cpu", "async"),
@@ -30,7 +30,7 @@ class SupportRegistryTest(unittest.TestCase):
         )
 
     def test_implemented_modes_are_registered_by_model_runtime_device(self) -> None:
-        for model in ("yolov8n", "yolov10n"):
+        for model in ("yolov8n", "yolov10n", "rtdetr-l"):
             with self.subTest(model=model):
                 self.assertEqual(implemented_modes(model, "onnxruntime", "cpu"), {"sync", "async"})
                 self.assertEqual(implemented_modes(model, "openvino", "cpu"), {"sync", "async"})
@@ -44,6 +44,9 @@ class SupportRegistryTest(unittest.TestCase):
         self.assertTrue(is_implemented_path(BenchmarkPath("yolov10n", "onnxruntime", "cpu", "sync")))
         self.assertTrue(is_implemented_path(BenchmarkPath("yolov10n", "onnxruntime", "cuda", "sync")))
         self.assertTrue(is_implemented_path(BenchmarkPath("yolov10n", "tensorrt", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("rtdetr-l", "onnxruntime", "cpu", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("rtdetr-l", "onnxruntime", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("rtdetr-l", "tensorrt", "cuda", "sync")))
         self.assertFalse(is_implemented_path(BenchmarkPath("yolov8n", "openvino", "cuda", "sync")))
 
     def test_suite_unsupported_reason_preserves_current_skip_reasons(self) -> None:
@@ -67,7 +70,7 @@ class SupportRegistryTest(unittest.TestCase):
             suite_unsupported_reason(
                 {"model": "rtdetr-l", "runtime": "onnxruntime", "device": "cpu", "mode": "sync"}
             ),
-            "benchmark path is not implemented for this model",
+            None,
         )
         self.assertEqual(
             suite_unsupported_reason(

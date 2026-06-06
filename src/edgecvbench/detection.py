@@ -120,6 +120,13 @@ class LetterboxInfo:
     input_size: int
 
 
+@dataclass(frozen=True)
+class ScaleFillInfo:
+    original_width: int
+    original_height: int
+    input_size: int
+
+
 def ensure_vision_dependencies() -> None:
     if cv2 is None or np is None:
         raise DetectionError(
@@ -190,6 +197,25 @@ def preprocess_image(path: str | Path, input_size: int) -> tuple[Any, LetterboxI
     )
 
 
+def preprocess_rtdetr_image(path: str | Path, input_size: int) -> tuple[Any, ScaleFillInfo]:
+    ensure_vision_dependencies()
+    image = cv2.imread(str(path))
+    if image is None:
+        raise DetectionError(f"Failed to read image: {path}")
+
+    original_height, original_width = image.shape[:2]
+    resized = cv2.resize(image, (input_size, input_size), interpolation=cv2.INTER_LINEAR)
+    rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+    tensor = rgb.astype(np.float32) / 255.0
+    tensor = np.transpose(tensor, (2, 0, 1))[None, ...]
+
+    return tensor, ScaleFillInfo(
+        original_width=original_width,
+        original_height=original_height,
+        input_size=input_size,
+    )
+
+
 def postprocess_yolo_output(
     outputs: list[Any],
     info: LetterboxInfo,
@@ -249,6 +275,59 @@ def postprocess_yolo_output(
                 "bbox": [float(x1), float(y1), float(width), float(height)],
                 "score": float(scores[index]),
                 "category_id": COCO80_TO_91[int(class_ids[index])],
+            }
+        )
+    return detections
+
+
+def postprocess_rtdetr_output(
+    outputs: list[Any],
+    info: ScaleFillInfo,
+    *,
+    confidence_threshold: float,
+    iou_threshold: float,
+    max_detections: int,
+) -> list[dict[str, Any]]:
+    del iou_threshold
+    ensure_vision_dependencies()
+    if not outputs:
+        return []
+
+    predictions = np.asarray(outputs[0])
+    if predictions.ndim == 3:
+        predictions = predictions[0]
+    if predictions.ndim != 2 or predictions.shape[1] != 6:
+        raise DetectionError(f"Unsupported RT-DETR output shape: {predictions.shape}")
+
+    scores = predictions[:, 4]
+    class_ids = predictions[:, 5].astype(int)
+    keep = scores >= confidence_threshold
+    if not np.any(keep):
+        return []
+
+    boxes_xywh = predictions[keep, :4]
+    scores = scores[keep]
+    class_ids = class_ids[keep]
+
+    boxes_xyxy = _xywh_to_xyxy(boxes_xywh)
+    boxes_xyxy[:, [0, 2]] *= info.original_width
+    boxes_xyxy[:, [1, 3]] *= info.original_height
+    boxes_xyxy[:, [0, 2]] = boxes_xyxy[:, [0, 2]].clip(0, info.original_width)
+    boxes_xyxy[:, [1, 3]] = boxes_xyxy[:, [1, 3]].clip(0, info.original_height)
+
+    detections = []
+    for index in range(min(len(boxes_xyxy), max_detections)):
+        class_id = int(class_ids[index])
+        if class_id < 0 or class_id >= len(COCO80_TO_91):
+            continue
+        x1, y1, x2, y2 = boxes_xyxy[index].tolist()
+        width = max(0.0, x2 - x1)
+        height = max(0.0, y2 - y1)
+        detections.append(
+            {
+                "bbox": [float(x1), float(y1), float(width), float(height)],
+                "score": float(scores[index]),
+                "category_id": COCO80_TO_91[class_id],
             }
         )
     return detections

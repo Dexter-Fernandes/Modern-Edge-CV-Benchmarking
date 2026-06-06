@@ -34,6 +34,19 @@ class FakeRuntimeAdapter(FakeOnnxSession):
             callback(userdata, self.infer(input_tensor))
 
 
+class FakeRTDETRAdapter(FakeRuntimeAdapter):
+    def infer(self, input_tensor):
+        output = detection.np.array(
+            [
+                [
+                    [0.5, 0.5, 0.1, 0.1, 0.9, 0.0],
+                ]
+            ],
+            dtype=detection.np.float32,
+        )
+        return [output]
+
+
 @unittest.skipIf(detection.cv2 is None or detection.np is None, "vision dependencies unavailable")
 class BenchmarkVerticalSliceTest(unittest.TestCase):
     def test_yolov8n_onnxruntime_cpu_sync_with_fake_session(self) -> None:
@@ -430,6 +443,62 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
                     self.assertEqual(row["detections"], 1)
                     self.assertEqual(row["AP"], 1.0)
                     self.assertIn("YOLOv10n", results["run"]["note"])
+                    self.assertTrue((output_dir / "predictions.coco.json").exists())
+
+    def test_rtdetr_l_supported_runtime_matrix_with_fake_session(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+        matrix = (
+            ("onnxruntime", "cpu", "sync", 1, "onnx"),
+            ("onnxruntime", "cpu", "async", 2, "onnx"),
+            ("onnxruntime", "cuda", "sync", 1, "onnx"),
+            ("onnxruntime", "cuda", "async", 2, "onnx"),
+            ("openvino", "cpu", "sync", 1, "openvino"),
+            ("openvino", "cpu", "async", 2, "openvino"),
+            ("tensorrt", "cuda", "sync", 1, "tensorrt"),
+            ("tensorrt", "cuda", "async", 2, "tensorrt"),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            _write_fake_coco_sample(data_dir)
+            model = _model_by_id(config, "rtdetr-l")
+            _write_fake_artifacts(models_dir, model)
+
+            for runtime, device, mode, concurrency, artifact in matrix:
+                with self.subTest(runtime=runtime, device=device, mode=mode):
+                    output_dir = root / "outputs" / f"rtdetr-{runtime}-{device}-{mode}"
+                    results = run_benchmark(
+                        config,
+                        data_dir=data_dir,
+                        models_dir=models_dir,
+                        output_dir=output_dir,
+                        selection=BenchmarkSelection(
+                            "rtdetr-l",
+                            runtime,
+                            device,
+                            mode,
+                            concurrency=concurrency,
+                        ),
+                        max_images=1,
+                        warmup_iterations=1,
+                        measurement_iterations=2,
+                        session_factory=FakeRTDETRAdapter,
+                    )
+
+                    row = results["results"][0]
+                    self.assertEqual(row["status"], "completed")
+                    self.assertEqual(row["model"], "rtdetr-l")
+                    self.assertEqual(row["runtime"], runtime)
+                    self.assertEqual(row["device"], device)
+                    self.assertEqual(row["mode"], mode)
+                    self.assertEqual(row["concurrency"], concurrency)
+                    self.assertEqual(row["artifact"], artifact)
+                    self.assertEqual(row["evaluation_images"], 1)
+                    self.assertEqual(row["detections"], 1)
+                    self.assertEqual(row["AP"], 1.0)
+                    self.assertIn("RT-DETR-L", results["run"]["note"])
                     self.assertTrue((output_dir / "predictions.coco.json").exists())
 
     def test_sync_measurements_report_completed_requests_without_changing_schema(self) -> None:
