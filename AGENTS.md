@@ -39,6 +39,8 @@ Implemented infrastructure:
 - model cache validation and opt-in export
 - COCO AP metrics
 - benchmark suite command
+- `benchmark-suite` progress modes: `plain`, `json`, `off`, `tqdm`, and `rich`
+- Rich progress uses one live dashboard with backend stderr capture so runtime warnings do not corrupt progress output
 - graceful skipped rows
 - ONNX Runtime CUDA provider availability detection
 - TensorRT CUDA availability detection
@@ -118,18 +120,24 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Validate and benchmark the implemented `YOLOv10n` runtime matrix.
+Implement `RT-DETR-L` benchmark support using model-family routing.
 
 Near-term requirements:
 
+- add `RT-DETR-L` only after postprocessing matches its exported output format
+- keep YOLO-family paths unchanged
 - keep `benchmark-suite` from crashing on machines without GPU support
 - keep warmup/measurement settings consistent across rows
 - preserve recorded system metadata and runtime/library versions
 - update README/status docs only where needed
 - do not present smoke results as final publishable results
 
+Benchmark follow-up:
+
+- run the full publishable COCO val2017 benchmark for `YOLOv10n`
+
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md, docs/status.md, and story.md. Next milestone: validate the implemented YOLOv10n runtime matrix. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: implement RT-DETR-L model-family routing and benchmark support. Plan first, no code.
 ```

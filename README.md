@@ -6,7 +6,7 @@ The project is being designed around one practical question: which detection mod
 
 ## Current Status
 
-This repository is still in active v1 development and does not publish final benchmark results yet. The first `YOLOv8n` CPU benchmark paths are implemented for ONNX Runtime and OpenVINO, including sync/async execution, COCO AP evaluation, suite-level execution, report highlighting, and runtime/library version fields in result rows.
+This repository is still in active v1 development and does not publish final benchmark results yet. `YOLOv8n` and `YOLOv10n` benchmark paths are implemented across OpenVINO CPU, ONNX Runtime CPU/CUDA, and TensorRT CUDA, with sync/async execution, COCO AP evaluation, suite-level execution, progress reporting, report highlighting, and runtime/library version fields in result rows. `RT-DETR-L` is configured but not implemented yet.
 
 Detailed implementation status, remaining milestones, and current benchmark commands live in [docs/status.md](docs/status.md).
 
@@ -110,9 +110,11 @@ edgecvbench benchmark-suite \
 
 The suite command expands the config matrix, runs supported rows sequentially, and records unavailable or unimplemented rows as `skipped` with a reason instead of crashing the whole run.
 
+Suite progress output can be selected with `--progress plain|json|off|tqdm|rich`.
+
 ## Implementation Layout
 
-The CLI is intentionally thin: `reporting.py` owns CSV/Markdown reports, `suite.py` owns `benchmark-suite` orchestration, `paths.py` owns output directory allocation, and `support.py` owns the implemented benchmark path registry. Future CUDA support should extend the registry when those paths are implemented.
+The CLI is intentionally thin: `reporting.py` owns CSV/Markdown reports, `suite.py` owns `benchmark-suite` orchestration, `paths.py` owns output directory allocation, and `support.py` owns the implemented benchmark path registry. Future model/runtime paths should extend the registry when they are implemented.
 
 ## Outputs
 

@@ -8,7 +8,7 @@ The project is in v1 development. It is not yet a completed benchmark and does n
 
 Current focus:
 
-- extend the deployment benchmark from `YOLOv8n` to the remaining v1 models
+- extend the deployment benchmark to `RT-DETR-L` with model-family-specific postprocessing
 - keep the benchmark Docker-first and reproducible
 - run suites safely across machines with different hardware
 - record unsupported or unavailable combinations as skipped rows with clear reasons
@@ -54,6 +54,8 @@ Implemented benchmark infrastructure:
 - suite output directories:
   `outputs/suite-run-[XXX]`
 - suite-level command that expands the config matrix
+- suite progress modes: `plain`, `json`, `off`, `tqdm`, and `rich`
+- Rich suite progress uses a single live dashboard and captures backend stderr warnings so runtime noise does not corrupt the display
 - graceful skipped rows for unavailable hardware, missing artifacts, unsupported combinations, and unimplemented paths
 - Markdown reports with highlighted best values:
   higher is better for AP and throughput; lower is better for latency; all-equal columns are not highlighted
@@ -74,7 +76,7 @@ Configured v1 models:
 - `YOLOv10n`
 - `RT-DETR-L`
 
-`YOLOv8n` and `YOLOv10n` have implemented inference paths right now. `RT-DETR-L` is configured for future expansion.
+`YOLOv8n` and `YOLOv10n` have implemented inference paths right now. `RT-DETR-L` is configured, but its benchmark paths are not implemented yet because transformer-detector postprocessing still needs model-family routing and smoke validation.
 
 ## Runtime Matrix Status
 
@@ -160,10 +162,14 @@ Polish:
 
 ## Broader V1 Goals
 
-After the `YOLOv8n` runtime matrix is complete:
+Next code-enablement milestone:
+
+- add `RT-DETR-L` model-family routing and benchmark support
+
+Benchmark milestones:
 
 - run the full publishable COCO val2017 benchmark for `YOLOv10n`
-- add `RT-DETR-L` weight download/export/inference paths
+- smoke-validate `RT-DETR-L` after artifacts are exported
 - run the full v1 matrix
 - publish the first complete detection benchmark report
 
