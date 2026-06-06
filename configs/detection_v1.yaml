@@ -35,6 +35,16 @@ models:
       - onnx
       - openvino
       - tensorrt
+  - id: yolo26n
+    display_name: YOLO26n
+    family: yolo
+    head: end2end
+    source: ultralytics
+    weights: yolo26n.pt
+    exports:
+      - onnx
+      - openvino
+      - tensorrt
   - id: rtdetr-l
     display_name: RT-DETR-L
     family: transformer_detector

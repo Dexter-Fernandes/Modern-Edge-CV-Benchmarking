@@ -12,29 +12,30 @@ class BenchmarkPath:
     mode: str
 
 
-IMPLEMENTED_BENCHMARK_PATHS = frozenset(
-    {
-        BenchmarkPath("yolov8n", "onnxruntime", "cpu", "sync"),
-        BenchmarkPath("yolov8n", "onnxruntime", "cpu", "async"),
-        BenchmarkPath("yolov8n", "onnxruntime", "cuda", "sync"),
-        BenchmarkPath("yolov8n", "onnxruntime", "cuda", "async"),
-        BenchmarkPath("yolov8n", "openvino", "cpu", "sync"),
-        BenchmarkPath("yolov8n", "openvino", "cpu", "async"),
-        BenchmarkPath("yolov8n", "tensorrt", "cuda", "sync"),
-        BenchmarkPath("yolov8n", "tensorrt", "cuda", "async"),
-    }
+IMPLEMENTED_MODELS = ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l")
+IMPLEMENTED_RUNTIME_DEVICE_MODES = (
+    ("onnxruntime", "cpu", "sync"),
+    ("onnxruntime", "cpu", "async"),
+    ("onnxruntime", "cuda", "sync"),
+    ("onnxruntime", "cuda", "async"),
+    ("openvino", "cpu", "sync"),
+    ("openvino", "cpu", "async"),
+    ("tensorrt", "cuda", "sync"),
+    ("tensorrt", "cuda", "async"),
 )
 
-IMPLEMENTED_PATHS_MESSAGE = (
-    "Implemented benchmark paths: "
-    "--model yolov8n --runtime onnxruntime --device cpu --mode sync, "
-    "--model yolov8n --runtime onnxruntime --device cpu --mode async, "
-    "--model yolov8n --runtime onnxruntime --device cuda --mode sync, "
-    "--model yolov8n --runtime onnxruntime --device cuda --mode async, "
-    "--model yolov8n --runtime openvino --device cpu --mode sync, "
-    "--model yolov8n --runtime openvino --device cpu --mode async, "
-    "--model yolov8n --runtime tensorrt --device cuda --mode sync, "
-    "or --model yolov8n --runtime tensorrt --device cuda --mode async"
+IMPLEMENTED_BENCHMARK_PATHS = frozenset(
+    BenchmarkPath(model, runtime, device, mode)
+    for model in IMPLEMENTED_MODELS
+    for runtime, device, mode in IMPLEMENTED_RUNTIME_DEVICE_MODES
+)
+
+IMPLEMENTED_PATHS_MESSAGE = "Implemented benchmark paths: " + ", ".join(
+    f"--model {path.model} --runtime {path.runtime} --device {path.device} --mode {path.mode}"
+    for path in sorted(
+        IMPLEMENTED_BENCHMARK_PATHS,
+        key=lambda item: (item.model, item.runtime, item.device, item.mode),
+    )
 )
 
 
@@ -66,7 +67,7 @@ def suite_unsupported_reason(row: dict[str, Any]) -> str | None:
     if path.device == "cuda":
         return "CUDA/NVIDIA GPU benchmark path is not implemented or hardware is unavailable"
 
-    if path.model != "yolov8n":
+    if path.model not in IMPLEMENTED_MODELS:
         return "benchmark path is not implemented for this model"
 
     if path.runtime not in {"onnxruntime", "openvino", "tensorrt"}:

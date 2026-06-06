@@ -176,6 +176,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write suite results without running inference.",
     )
+    suite.add_argument(
+        "--progress",
+        choices=["auto", "plain", "json", "off", "tqdm", "rich"],
+        default="auto",
+        help="Progress output for benchmark-suite rows.",
+    )
     suite.set_defaults(func=cmd_benchmark_suite)
 
     report = subparsers.add_parser("report", help="Generate CSV and Markdown reports from results JSON.")

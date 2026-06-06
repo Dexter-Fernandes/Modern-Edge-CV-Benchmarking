@@ -8,7 +8,7 @@ The project is in v1 development. It is not yet a completed benchmark and does n
 
 Current focus:
 
-- complete the `YOLOv8n` deployment benchmark across CPU and NVIDIA GPU runtimes
+- run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - keep the benchmark Docker-first and reproducible
 - run suites safely across machines with different hardware
 - record unsupported or unavailable combinations as skipped rows with clear reasons
@@ -26,13 +26,47 @@ Current `YOLOv8n` paths:
 - TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
 - TensorRT CUDA async, using the TensorRT `.engine` artifact path
 
+Current `YOLOv10n` paths:
+
+- ONNX Runtime CPU sync
+- ONNX Runtime CPU async
+- ONNX Runtime CUDA sync, with graceful CUDA provider availability detection
+- ONNX Runtime CUDA async, with threaded async execution matching ONNX Runtime CPU async behavior
+- OpenVINO CPU sync
+- OpenVINO CPU async via `AsyncInferQueue`
+- TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
+- TensorRT CUDA async, using the TensorRT `.engine` artifact path
+
+Current `YOLO26n` paths:
+
+- ONNX Runtime CPU sync
+- ONNX Runtime CPU async
+- ONNX Runtime CUDA sync, with graceful CUDA provider availability detection
+- ONNX Runtime CUDA async, with threaded async execution matching ONNX Runtime CPU async behavior
+- OpenVINO CPU sync
+- OpenVINO CPU async via `AsyncInferQueue`
+- TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
+- TensorRT CUDA async, using the TensorRT `.engine` artifact path
+
+Current `RT-DETR-L` paths:
+
+- ONNX Runtime CPU sync
+- ONNX Runtime CPU async
+- ONNX Runtime CUDA sync, with graceful CUDA provider availability detection
+- ONNX Runtime CUDA async, with threaded async execution matching ONNX Runtime CPU async behavior
+- OpenVINO CPU sync
+- OpenVINO CPU async via `AsyncInferQueue`
+- TensorRT CUDA sync, with graceful TensorRT/CUDA availability detection
+- TensorRT CUDA async, using the TensorRT `.engine` artifact path
+
 Implemented benchmark infrastructure:
 
 - Python package and CLI entrypoint
 - v1 detection config at `configs/detection_v1.yaml`
 - COCO val2017 validation/download support
 - model cache validation with opt-in weight download/export
-- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n`
+- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L`
+- model-family routing for YOLO-family, YOLO end-to-end, and transformer-detector postprocessing
 - COCO-format prediction output
 - COCO AP metrics: `AP`, `AP50`, `AP75`, `APs`, `APm`, `APl`
 - latency and throughput reporting
@@ -43,6 +77,8 @@ Implemented benchmark infrastructure:
 - suite output directories:
   `outputs/suite-run-[XXX]`
 - suite-level command that expands the config matrix
+- suite progress modes: `plain`, `json`, `off`, `tqdm`, and `rich`
+- Rich suite progress uses a single live dashboard and captures backend stderr warnings so runtime noise does not corrupt the display
 - graceful skipped rows for unavailable hardware, missing artifacts, unsupported combinations, and unimplemented paths
 - Markdown reports with highlighted best values:
   higher is better for AP and throughput; lower is better for latency; all-equal columns are not highlighted
@@ -61,17 +97,18 @@ Configured v1 models:
 
 - `YOLOv8n`
 - `YOLOv10n`
+- `YOLO26n`
 - `RT-DETR-L`
 
-Only `YOLOv8n` has implemented inference paths right now. `YOLOv10n` and `RT-DETR-L` are configured for future expansion.
+`YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` have implemented inference paths right now. `YOLO26n` uses YOLO26's default end-to-end detection head and has passed artifact-backed smoke validation. `RT-DETR-L` uses transformer-detector preprocessing and postprocessing, and its full configured runtime matrix has passed artifact-backed smoke validation.
 
 ## Runtime Matrix Status
 
 | Runtime | CPU | NVIDIA GPU | Sync | Async |
 | --- | --- | --- | --- | --- |
-| OpenVINO | Implemented for `YOLOv8n` | Not v1 target | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
-| ONNX Runtime | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` via CUDA Execution Provider | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
-| TensorRT | Not applicable | Implemented for `YOLOv8n` via TensorRT engine | Implemented for `YOLOv8n` | Implemented for `YOLOv8n` |
+| OpenVINO | Implemented for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` | Not v1 target | Implemented for all v1 models | Implemented for all v1 models |
+| ONNX Runtime | Implemented for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` | Implemented for all v1 models via CUDA Execution Provider | Implemented for all v1 models | Implemented for all v1 models |
+| TensorRT | Not applicable | Implemented for all v1 models via TensorRT engine | Implemented for all v1 models | Implemented for all v1 models |
 
 ## Core Commands
 
@@ -123,17 +160,27 @@ Throughput is the number of completed requests per second. It is reported as fra
 
 Async execution can improve throughput by keeping a runtime busy with multiple in-flight requests, but per-request latency can increase because requests may wait inside the concurrent workload.
 
-Smoke runs are useful for validating the pipeline, but they should not be presented as final benchmark results. Publishable results should use a consistent protocol, preferably full COCO val2017, matching warmup/measurement settings, and recorded system metadata.
+Smoke runs are useful for validating the pipeline, but they should not be presented as final benchmark results. Publishable results should use a consistent protocol, full COCO val2017, matching warmup/measurement settings, and recorded system metadata.
 
 Latest 100-image `YOLOv8n` runtime validation summary: [YOLOv8n Validation Results](yolov8n-validation-results.md).
 
-The 100-image validation run has already validated the implemented `YOLOv8n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The next major milestone is the full publishable COCO val2017 benchmark run.
+Latest 100-image `YOLOv10n` runtime validation summary: [YOLOv10n Validation Results](yolov10n-validation-results.md).
+
+Full COCO val2017 `YOLOv8n` benchmark summary: [YOLOv8n COCO val2017 Results](yolov8n-coco-val2017-results.md).
+
+The 100-image validation run has already validated the implemented `YOLOv8n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The full COCO val2017 run has now established the publishable `YOLOv8n` baseline for the implemented runtime matrix.
+
+The 100-image validation run has also validated the implemented `YOLOv10n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The next major `YOLOv10n` milestone is the full publishable COCO val2017 benchmark run.
+
+`RT-DETR-L` artifact-backed smoke validation completed successfully in `outputs/suite-run-066`: all 20 configured `RT-DETR-L` suite rows completed with no skipped or failed rows. This validates implementation support across OpenVINO CPU, ONNX Runtime CPU/CUDA, and TensorRT CUDA, but it is still a smoke run rather than a publishable benchmark result.
+
+`YOLO26n` artifact-backed smoke validation completed successfully in `outputs/suite-run-067`: all 20 configured `YOLO26n` suite rows completed with no skipped or failed rows. This validates implementation support across OpenVINO CPU, ONNX Runtime CPU/CUDA, and TensorRT CUDA, but it is still a smoke run rather than a publishable benchmark result.
 
 ## Remaining YOLOv8n Goals
 
 High-priority:
 
-- full publishable COCO val2017 benchmark run with consistent settings
+- review and publish the full COCO val2017 `YOLOv8n` result summary
 
 Polish:
 
@@ -143,10 +190,13 @@ Polish:
 
 ## Broader V1 Goals
 
-After the `YOLOv8n` runtime matrix is complete:
+Next code-enablement milestone:
 
-- add `YOLOv10n` weight download/export/inference paths
-- add `RT-DETR-L` weight download/export/inference paths
+- no new model/runtime enablement milestone is active; the configured v1 model/runtime paths are implemented
+
+Benchmark milestones:
+
+- run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - run the full v1 matrix
 - publish the first complete detection benchmark report
 

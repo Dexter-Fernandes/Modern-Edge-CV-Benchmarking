@@ -10,6 +10,7 @@ V1 is detection-only. Configured models:
 
 - `YOLOv8n`
 - `YOLOv10n`
+- `YOLO26n`
 - `RT-DETR-L`
 
 ## Current State
@@ -24,6 +25,30 @@ Implemented paths:
 - `YOLOv8n` OpenVINO CPU async
 - `YOLOv8n` TensorRT CUDA sync
 - `YOLOv8n` TensorRT CUDA async
+- `YOLOv10n` ONNX Runtime CPU sync
+- `YOLOv10n` ONNX Runtime CPU async
+- `YOLOv10n` ONNX Runtime CUDA sync
+- `YOLOv10n` ONNX Runtime CUDA async
+- `YOLOv10n` OpenVINO CPU sync
+- `YOLOv10n` OpenVINO CPU async
+- `YOLOv10n` TensorRT CUDA sync
+- `YOLOv10n` TensorRT CUDA async
+- `YOLO26n` ONNX Runtime CPU sync
+- `YOLO26n` ONNX Runtime CPU async
+- `YOLO26n` ONNX Runtime CUDA sync
+- `YOLO26n` ONNX Runtime CUDA async
+- `YOLO26n` OpenVINO CPU sync
+- `YOLO26n` OpenVINO CPU async
+- `YOLO26n` TensorRT CUDA sync
+- `YOLO26n` TensorRT CUDA async
+- `RT-DETR-L` ONNX Runtime CPU sync
+- `RT-DETR-L` ONNX Runtime CPU async
+- `RT-DETR-L` ONNX Runtime CUDA sync
+- `RT-DETR-L` ONNX Runtime CUDA async
+- `RT-DETR-L` OpenVINO CPU sync
+- `RT-DETR-L` OpenVINO CPU async
+- `RT-DETR-L` TensorRT CUDA sync
+- `RT-DETR-L` TensorRT CUDA async
 
 Implemented infrastructure:
 
@@ -31,12 +56,17 @@ Implemented infrastructure:
 - model cache validation and opt-in export
 - COCO AP metrics
 - benchmark suite command
+- `benchmark-suite` progress modes: `plain`, `json`, `off`, `tqdm`, and `rich`
+- Rich progress uses one live dashboard with backend stderr capture so runtime warnings do not corrupt progress output
 - graceful skipped rows
 - ONNX Runtime CUDA provider availability detection
 - TensorRT CUDA availability detection
 - highlighted Markdown reports
 - runtime/library version fields in result rows
 - system metadata in `system.json`
+- model-family routing for YOLO-family, YOLO end-to-end, and transformer-detector postprocessing
+- artifact-backed `RT-DETR-L` smoke validation across all configured v1 runtime rows
+- artifact-backed `YOLO26n` smoke validation across all configured v1 runtime rows
 
 Detailed status lives in `docs/status.md`.
 The interview/learning narrative lives in `story.md`.
@@ -110,19 +140,22 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Run the full publishable COCO val2017 benchmark for the implemented `YOLOv8n` runtime matrix.
+Run the full publishable COCO val2017 benchmark for `YOLOv10n`.
 
 Near-term requirements:
 
 - keep `benchmark-suite` from crashing on machines without GPU support
-- use the full COCO val2017 split
 - keep warmup/measurement settings consistent across rows
 - preserve recorded system metadata and runtime/library versions
 - update README/status docs only where needed
 - do not present smoke results as final publishable results
 
+Benchmark follow-up:
+
+- run the full v1 matrix after publishable `YOLOv10n` validation
+
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md, docs/status.md, and story.md. Next milestone: plan the full publishable COCO val2017 benchmark for YOLOv8n. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: run the full publishable COCO val2017 benchmark for YOLOv10n. Plan first, no code.
 ```

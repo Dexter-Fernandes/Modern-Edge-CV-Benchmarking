@@ -14,29 +14,42 @@ class SupportRegistryTest(unittest.TestCase):
         self.assertEqual(
             IMPLEMENTED_BENCHMARK_PATHS,
             frozenset(
-                {
-                    BenchmarkPath("yolov8n", "onnxruntime", "cpu", "sync"),
-                    BenchmarkPath("yolov8n", "onnxruntime", "cpu", "async"),
-                    BenchmarkPath("yolov8n", "onnxruntime", "cuda", "sync"),
-                    BenchmarkPath("yolov8n", "onnxruntime", "cuda", "async"),
-                    BenchmarkPath("yolov8n", "openvino", "cpu", "sync"),
-                    BenchmarkPath("yolov8n", "openvino", "cpu", "async"),
-                    BenchmarkPath("yolov8n", "tensorrt", "cuda", "sync"),
-                    BenchmarkPath("yolov8n", "tensorrt", "cuda", "async"),
-                }
+                BenchmarkPath(model, runtime, device, mode)
+                for model in ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l")
+                for runtime, device, mode in (
+                    ("onnxruntime", "cpu", "sync"),
+                    ("onnxruntime", "cpu", "async"),
+                    ("onnxruntime", "cuda", "sync"),
+                    ("onnxruntime", "cuda", "async"),
+                    ("openvino", "cpu", "sync"),
+                    ("openvino", "cpu", "async"),
+                    ("tensorrt", "cuda", "sync"),
+                    ("tensorrt", "cuda", "async"),
+                )
             ),
         )
 
     def test_implemented_modes_are_registered_by_model_runtime_device(self) -> None:
-        self.assertEqual(implemented_modes("yolov8n", "onnxruntime", "cpu"), {"sync", "async"})
-        self.assertEqual(implemented_modes("yolov8n", "openvino", "cpu"), {"sync", "async"})
-        self.assertEqual(implemented_modes("yolov8n", "onnxruntime", "cuda"), {"sync", "async"})
-        self.assertEqual(implemented_modes("yolov8n", "tensorrt", "cuda"), {"sync", "async"})
+        for model in ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l"):
+            with self.subTest(model=model):
+                self.assertEqual(implemented_modes(model, "onnxruntime", "cpu"), {"sync", "async"})
+                self.assertEqual(implemented_modes(model, "openvino", "cpu"), {"sync", "async"})
+                self.assertEqual(implemented_modes(model, "onnxruntime", "cuda"), {"sync", "async"})
+                self.assertEqual(implemented_modes(model, "tensorrt", "cuda"), {"sync", "async"})
 
     def test_is_implemented_path_checks_full_path(self) -> None:
         self.assertTrue(is_implemented_path(BenchmarkPath("yolov8n", "onnxruntime", "cpu", "sync")))
         self.assertTrue(is_implemented_path(BenchmarkPath("yolov8n", "onnxruntime", "cuda", "sync")))
         self.assertTrue(is_implemented_path(BenchmarkPath("yolov8n", "tensorrt", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("yolov10n", "onnxruntime", "cpu", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("yolov10n", "onnxruntime", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("yolov10n", "tensorrt", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("yolo26n", "onnxruntime", "cpu", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("yolo26n", "onnxruntime", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("yolo26n", "tensorrt", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("rtdetr-l", "onnxruntime", "cpu", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("rtdetr-l", "onnxruntime", "cuda", "sync")))
+        self.assertTrue(is_implemented_path(BenchmarkPath("rtdetr-l", "tensorrt", "cuda", "sync")))
         self.assertFalse(is_implemented_path(BenchmarkPath("yolov8n", "openvino", "cuda", "sync")))
 
     def test_suite_unsupported_reason_preserves_current_skip_reasons(self) -> None:
@@ -54,7 +67,19 @@ class SupportRegistryTest(unittest.TestCase):
             suite_unsupported_reason(
                 {"model": "yolov10n", "runtime": "onnxruntime", "device": "cpu", "mode": "sync"}
             ),
-            "benchmark path is not implemented for this model",
+            None,
+        )
+        self.assertEqual(
+            suite_unsupported_reason(
+                {"model": "rtdetr-l", "runtime": "onnxruntime", "device": "cpu", "mode": "sync"}
+            ),
+            None,
+        )
+        self.assertEqual(
+            suite_unsupported_reason(
+                {"model": "yolo26n", "runtime": "onnxruntime", "device": "cpu", "mode": "sync"}
+            ),
+            None,
         )
         self.assertEqual(
             suite_unsupported_reason(
