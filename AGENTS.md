@@ -32,6 +32,14 @@ Implemented paths:
 - `YOLOv10n` OpenVINO CPU async
 - `YOLOv10n` TensorRT CUDA sync
 - `YOLOv10n` TensorRT CUDA async
+- `RT-DETR-L` ONNX Runtime CPU sync
+- `RT-DETR-L` ONNX Runtime CPU async
+- `RT-DETR-L` ONNX Runtime CUDA sync
+- `RT-DETR-L` ONNX Runtime CUDA async
+- `RT-DETR-L` OpenVINO CPU sync
+- `RT-DETR-L` OpenVINO CPU async
+- `RT-DETR-L` TensorRT CUDA sync
+- `RT-DETR-L` TensorRT CUDA async
 
 Implemented infrastructure:
 
@@ -47,6 +55,8 @@ Implemented infrastructure:
 - highlighted Markdown reports
 - runtime/library version fields in result rows
 - system metadata in `system.json`
+- model-family routing for YOLO-family and transformer-detector postprocessing
+- artifact-backed `RT-DETR-L` smoke validation across all configured v1 runtime rows
 
 Detailed status lives in `docs/status.md`.
 The interview/learning narrative lives in `story.md`.
@@ -120,12 +130,10 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Implement `RT-DETR-L` benchmark support using model-family routing.
+Run the full publishable COCO val2017 benchmark for `YOLOv10n`.
 
 Near-term requirements:
 
-- add `RT-DETR-L` only after postprocessing matches its exported output format
-- keep YOLO-family paths unchanged
 - keep `benchmark-suite` from crashing on machines without GPU support
 - keep warmup/measurement settings consistent across rows
 - preserve recorded system metadata and runtime/library versions
@@ -134,10 +142,10 @@ Near-term requirements:
 
 Benchmark follow-up:
 
-- run the full publishable COCO val2017 benchmark for `YOLOv10n`
+- run the full v1 matrix after publishable `YOLOv10n` validation
 
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md, docs/status.md, and story.md. Next milestone: implement RT-DETR-L model-family routing and benchmark support. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: run the full publishable COCO val2017 benchmark for YOLOv10n. Plan first, no code.
 ```

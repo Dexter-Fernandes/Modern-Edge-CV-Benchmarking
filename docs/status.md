@@ -8,7 +8,7 @@ The project is in v1 development. It is not yet a completed benchmark and does n
 
 Current focus:
 
-- smoke-validate `RT-DETR-L` after local artifacts are exported
+- run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - keep the benchmark Docker-first and reproducible
 - run suites safely across machines with different hardware
 - record unsupported or unavailable combinations as skipped rows with clear reasons
@@ -88,7 +88,7 @@ Configured v1 models:
 - `YOLOv10n`
 - `RT-DETR-L`
 
-`YOLOv8n`, `YOLOv10n`, and `RT-DETR-L` have implemented inference paths right now. `RT-DETR-L` uses transformer-detector preprocessing and postprocessing, and still needs local smoke validation after artifacts are exported.
+`YOLOv8n`, `YOLOv10n`, and `RT-DETR-L` have implemented inference paths right now. `RT-DETR-L` uses transformer-detector preprocessing and postprocessing, and its full configured runtime matrix has passed artifact-backed smoke validation.
 
 ## Runtime Matrix Status
 
@@ -160,6 +160,8 @@ The 100-image validation run has already validated the implemented `YOLOv8n` pat
 
 The 100-image validation run has also validated the implemented `YOLOv10n` paths for OpenVINO CPU, ONNX Runtime CPU, ONNX Runtime CUDA, and TensorRT CUDA. The next major `YOLOv10n` milestone is the full publishable COCO val2017 benchmark run.
 
+`RT-DETR-L` artifact-backed smoke validation completed successfully in `outputs/suite-run-066`: all 20 configured `RT-DETR-L` suite rows completed with no skipped or failed rows. This validates implementation support across OpenVINO CPU, ONNX Runtime CPU/CUDA, and TensorRT CUDA, but it is still a smoke run rather than a publishable benchmark result.
+
 ## Remaining YOLOv8n Goals
 
 High-priority:
@@ -176,12 +178,11 @@ Polish:
 
 Next code-enablement milestone:
 
-- smoke-validate `RT-DETR-L` across exported local artifacts
+- no new model/runtime enablement milestone is active; the configured v1 model/runtime paths are implemented
 
 Benchmark milestones:
 
 - run the full publishable COCO val2017 benchmark for `YOLOv10n`
-- smoke-validate `RT-DETR-L` after artifacts are exported
 - run the full v1 matrix
 - publish the first complete detection benchmark report
 
