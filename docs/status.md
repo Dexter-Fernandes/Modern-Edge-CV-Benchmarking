@@ -8,7 +8,7 @@ The project is in v1 development. It is not yet a completed benchmark and does n
 
 Current focus:
 
-- smoke-validate `YOLO26n` after local artifacts are exported
+- run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - keep the benchmark Docker-first and reproducible
 - run suites safely across machines with different hardware
 - record unsupported or unavailable combinations as skipped rows with clear reasons
@@ -100,7 +100,7 @@ Configured v1 models:
 - `YOLO26n`
 - `RT-DETR-L`
 
-`YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` have implemented inference paths right now. `YOLO26n` uses YOLO26's default end-to-end detection head and still needs local smoke validation after artifacts are exported. `RT-DETR-L` uses transformer-detector preprocessing and postprocessing, and its full configured runtime matrix has passed artifact-backed smoke validation.
+`YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` have implemented inference paths right now. `YOLO26n` uses YOLO26's default end-to-end detection head and has passed artifact-backed smoke validation. `RT-DETR-L` uses transformer-detector preprocessing and postprocessing, and its full configured runtime matrix has passed artifact-backed smoke validation.
 
 ## Runtime Matrix Status
 
@@ -174,6 +174,8 @@ The 100-image validation run has also validated the implemented `YOLOv10n` paths
 
 `RT-DETR-L` artifact-backed smoke validation completed successfully in `outputs/suite-run-066`: all 20 configured `RT-DETR-L` suite rows completed with no skipped or failed rows. This validates implementation support across OpenVINO CPU, ONNX Runtime CPU/CUDA, and TensorRT CUDA, but it is still a smoke run rather than a publishable benchmark result.
 
+`YOLO26n` artifact-backed smoke validation completed successfully in `outputs/suite-run-067`: all 20 configured `YOLO26n` suite rows completed with no skipped or failed rows. This validates implementation support across OpenVINO CPU, ONNX Runtime CPU/CUDA, and TensorRT CUDA, but it is still a smoke run rather than a publishable benchmark result.
+
 ## Remaining YOLOv8n Goals
 
 High-priority:
@@ -190,11 +192,10 @@ Polish:
 
 Next code-enablement milestone:
 
-- smoke-validate `YOLO26n` across exported local artifacts
+- no new model/runtime enablement milestone is active; the configured v1 model/runtime paths are implemented
 
 Benchmark milestones:
 
-- smoke-validate `YOLO26n` after artifacts are exported
 - run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - run the full v1 matrix
 - publish the first complete detection benchmark report

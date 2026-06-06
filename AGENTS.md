@@ -66,6 +66,7 @@ Implemented infrastructure:
 - system metadata in `system.json`
 - model-family routing for YOLO-family, YOLO end-to-end, and transformer-detector postprocessing
 - artifact-backed `RT-DETR-L` smoke validation across all configured v1 runtime rows
+- artifact-backed `YOLO26n` smoke validation across all configured v1 runtime rows
 
 Detailed status lives in `docs/status.md`.
 The interview/learning narrative lives in `story.md`.
@@ -139,7 +140,7 @@ The suite command should keep running when hardware, dependencies, artifacts, or
 
 ## Next Major Goal
 
-Smoke-validate `YOLO26n` after exporting artifacts.
+Run the full publishable COCO val2017 benchmark for `YOLOv10n`.
 
 Near-term requirements:
 
@@ -151,11 +152,10 @@ Near-term requirements:
 
 Benchmark follow-up:
 
-- run the full publishable COCO val2017 benchmark for `YOLOv10n`
 - run the full v1 matrix after publishable `YOLOv10n` validation
 
 ## Good First Prompt In A New Chat
 
 ```text
-Read AGENTS.md, docs/status.md, and story.md. Next milestone: export and smoke-validate YOLO26n artifacts. Plan first, no code.
+Read AGENTS.md, docs/status.md, and story.md. Next milestone: run the full publishable COCO val2017 benchmark for YOLOv10n. Plan first, no code.
 ```
