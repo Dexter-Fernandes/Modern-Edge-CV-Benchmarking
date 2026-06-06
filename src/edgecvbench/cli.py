@@ -178,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     suite.add_argument(
         "--progress",
-        choices=["auto", "plain", "json", "off", "tqdm"],
+        choices=["auto", "plain", "json", "off", "tqdm", "rich"],
         default="auto",
         help="Progress output for benchmark-suite rows.",
     )

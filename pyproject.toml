@@ -37,6 +37,7 @@ export = [
   "ultralytics>=8.3.0"
 ]
 progress = [
+  "rich>=13.7.0",
   "tqdm>=4.66.0"
 ]
 dev = [
