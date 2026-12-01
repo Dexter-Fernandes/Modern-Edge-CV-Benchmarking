@@ -1,0 +1,71 @@
+task: depth
+
+project:
+  id: depth_v1
+  name: Monocular Depth V1
+  task: depth_estimation
+
+dataset:
+  id: nyuv2
+  split: test654
+  image_root: nyuv2/images
+  depth_root: nyuv2/depths
+  metrics:
+    - AbsRel
+    - delta1
+
+models:
+  - id: depth-anything-v2-small
+    display_name: Depth Anything V2 Small
+    family: depth
+    source: huggingface
+    weights: depth-anything/Depth-Anything-V2-Small-hf
+    artifact_files:
+      onnx: model.onnx
+    exports:
+      - onnx
+      - openvino
+      - tensorrt_fp16
+
+runtimes:
+  - id: openvino
+    display_name: OpenVINO
+    artifact: openvino
+    devices:
+      - cpu
+    modes:
+      - sync
+      - async
+  - id: onnxruntime
+    display_name: ONNX Runtime
+    artifact: onnx
+    devices:
+      - cpu
+      - cuda
+    modes:
+      - sync
+      - async
+  - id: tensorrt_fp16
+    display_name: TensorRT FP16
+    artifact: tensorrt_fp16
+    devices:
+      - cuda
+    modes:
+      - sync
+      - async
+
+execution:
+  image_size: 518
+  batch_size: 1
+  async_concurrency:
+    - 4
+    - 8
+  warmup_iterations: 20
+  measurement_iterations: 200
+
+outputs:
+  result_files:
+    - results.json
+    - results.csv
+    - report.md
+    - system.json

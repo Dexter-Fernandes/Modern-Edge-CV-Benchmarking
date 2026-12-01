@@ -189,7 +189,7 @@ def _run_detection(
     evaluation_confidence_threshold = float(evaluation_config.get("confidence_threshold", 0.001))
     evaluation_max_detections = int(evaluation_config.get("max_detections", max_detections))
 
-    records = load_coco_image_records(data_dir, max_images=max_images)
+    records = (task.load_records or load_coco_image_records)(data_dir, max_images=max_images)
     adapter = (
         session_factory(artifact_path)
         if session_factory
@@ -318,11 +318,14 @@ def _run_accuracy_pass(
         )
         predictions.extend({"image_id": record.image_id, **detection} for detection in detections)
 
-    predictions_path = output_dir / "predictions.coco.json"
-    predictions_path.parent.mkdir(parents=True, exist_ok=True)
-    with predictions_path.open("w", encoding="utf-8") as handle:
-        json.dump(predictions, handle, indent=2)
-        handle.write("\n")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if task.write_predictions is not None:
+        predictions_path = task.write_predictions(output_dir, predictions)
+    else:
+        predictions_path = output_dir / "predictions.coco.json"
+        with predictions_path.open("w", encoding="utf-8") as handle:
+            json.dump(predictions, handle, indent=2)
+            handle.write("\n")
 
     try:
         metrics = task.evaluate(data_dir, predictions_path, [record.image_id for record in records])

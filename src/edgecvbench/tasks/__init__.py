@@ -18,6 +18,11 @@ class Task:
     # (data_dir, predictions_path, image_ids) -> {metric column: value}
     evaluate: Callable[..., dict[str, float]]
     metric_columns: tuple[str, ...]
+    # Optional overrides for tasks whose data/predictions are not COCO-shaped (e.g. depth on NYU).
+    # (data_dir, max_images) -> records with .image_id and .path
+    load_records: Callable[..., list[Any]] | None = None
+    # (output_dir, predictions) -> predictions file path; predictions are [{"image_id", ...}, ...]
+    write_predictions: Callable[..., Path] | None = None
 
 
 _TASKS: dict[str, Task] = {}
@@ -29,7 +34,7 @@ def register_task(task: Task) -> None:
 
 def get_task(name: str) -> Task:
     if name not in _TASKS:
-        from . import detection  # noqa: F401  (registers the built-in task)
+        from . import depth, detection  # noqa: F401  (register the built-in tasks)
 
     if name not in _TASKS:
         raise ValueError(f"Unknown task: {name}. Registered tasks: {', '.join(sorted(_TASKS))}")
