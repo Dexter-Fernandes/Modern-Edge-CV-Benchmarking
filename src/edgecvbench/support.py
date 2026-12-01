@@ -12,7 +12,7 @@ class BenchmarkPath:
     mode: str
 
 
-IMPLEMENTED_MODELS = ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l", "grounding-dino-tiny", "depth-anything-v2-small")
+IMPLEMENTED_MODELS = ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l", "grounding-dino-tiny", "depth-anything-v2-small", "yolov8m")
 IMPLEMENTED_RUNTIME_DEVICE_MODES = (
     ("onnxruntime", "cpu", "sync"),
     ("onnxruntime", "cpu", "async"),

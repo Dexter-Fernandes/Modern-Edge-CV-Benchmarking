@@ -60,6 +60,16 @@ models:
       - openvino
       - tensorrt
       - tensorrt_fp16
+  - id: yolov8m
+    display_name: YOLOv8m
+    family: yolo
+    source: ultralytics
+    weights: yolov8m.pt
+    exports:
+      - onnx
+      - openvino
+      - tensorrt
+      - tensorrt_fp16
 
 runtimes:
   - id: openvino

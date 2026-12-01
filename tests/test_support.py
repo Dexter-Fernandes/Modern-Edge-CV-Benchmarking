@@ -15,7 +15,7 @@ class SupportRegistryTest(unittest.TestCase):
             IMPLEMENTED_BENCHMARK_PATHS,
             frozenset(
                 BenchmarkPath(model, runtime, device, mode)
-                for model in ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l", "grounding-dino-tiny", "depth-anything-v2-small")
+                for model in ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l", "grounding-dino-tiny", "depth-anything-v2-small", "yolov8m")
                 for runtime, device, mode in (
                     ("onnxruntime", "cpu", "sync"),
                     ("onnxruntime", "cpu", "async"),
@@ -32,7 +32,7 @@ class SupportRegistryTest(unittest.TestCase):
         )
 
     def test_implemented_modes_are_registered_by_model_runtime_device(self) -> None:
-        for model in ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l"):
+        for model in ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l", "yolov8m"):
             with self.subTest(model=model):
                 self.assertEqual(implemented_modes(model, "onnxruntime", "cpu"), {"sync", "async"})
                 self.assertEqual(implemented_modes(model, "openvino", "cpu"), {"sync", "async"})

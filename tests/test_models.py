@@ -58,7 +58,7 @@ class ModelPreparationTest(unittest.TestCase):
 
         self.assertEqual(manifest["status"], "ready")
         self.assertEqual(manifest["missing"], [])
-        self.assertEqual(len(manifest["models"]), 4)
+        self.assertEqual(len(manifest["models"]), 5)
 
     def test_export_format_normalization_expands_all_and_deduplicates(self) -> None:
         self.assertEqual(
