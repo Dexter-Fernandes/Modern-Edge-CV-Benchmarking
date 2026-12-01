@@ -243,3 +243,13 @@ Benchmark milestones:
 - Failed fits (fewer than two valid pixels, constant prediction, or scale <= 0) fall back to scale 0 and shift mean(1/gt), a constant-depth baseline. They are scored, not dropped, and counted in the `fit_failures` column.
 - Comparison with the Depth Anything V2 paper's zero-shot relative-depth NYU numbers: not made. The paper's code for that table is not part of this repo, so crop, clamping and alignment details cannot be confirmed to match; treat our AbsRel/delta1 as this repo's own protocol.
 - Shared-file edits: `Task` gained optional `load_records` and `write_predictions` hooks (used by depth, detection keeps the COCO defaults); `expected_artifact_path` honours a model's `artifact_files` mapping (the depth ONNX is `model.onnx`).
+
+## D1: detection accuracy check (2026-12-01)
+
+YOLOv8n, OpenVINO CPU FP32, sync, accuracy pass only, full COCO val2017 (5000 images), laptop, evaluation threshold 0.001.
+
+- Measured: AP 0.3727, AP50 0.5256, AP75 0.4049 (`outputs/D1-yolov8n-openvino-cpu-val2017/results.json`).
+- Published: Ultralytics YOLOv8n box mAP50-95 about 37.3 at 640. Source: Ultralytics YOLOv8 docs model table, quoted from memory, not re-fetched during this run.
+- Before the fix: AP 0.3586 (`outputs/D1-yolov8n-openvino-cpu-val2017-before-fix`). Cause: single-class argmax plus class-agnostic NMS in `postprocess_yolo_output`. Now multi-label candidates with class-aware NMS, as Ultralytics validation does. Earlier YOLO-family AP numbers are not comparable.
+- Command: `edgecvbench benchmark --config configs/detection_v1.yaml --model yolov8n --runtime openvino --device cpu --mode sync --skip-timing --max-images 5000 --output-dir outputs/D1-yolov8n-openvino-cpu-val2017`
+- Sanity (200 images, `--skip-timing`): YOLOv10n AP 0.4353 (`outputs/D1-sanity-yolov10n-200`). YOLO26n and RT-DETR-L were still queued when this was written.

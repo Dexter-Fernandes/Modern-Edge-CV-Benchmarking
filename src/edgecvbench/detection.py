@@ -248,15 +248,12 @@ def postprocess_yolo_output(
 
     boxes_xywh = predictions[:, :4]
     class_scores = predictions[:, 4:]
-    class_ids = np.argmax(class_scores, axis=1)
-    scores = class_scores[np.arange(class_scores.shape[0]), class_ids]
-    keep = scores >= confidence_threshold
-    if not np.any(keep):
+    # Multi-label candidates (one per class above threshold), as Ultralytics validation does.
+    box_index, class_ids = np.nonzero(class_scores >= confidence_threshold)
+    if box_index.size == 0:
         return []
-
-    boxes_xywh = boxes_xywh[keep]
-    scores = scores[keep]
-    class_ids = class_ids[keep]
+    scores = class_scores[box_index, class_ids]
+    boxes_xywh = boxes_xywh[box_index]
 
     boxes_xyxy = _xywh_to_xyxy(boxes_xywh)
     boxes_xyxy[:, [0, 2]] = (boxes_xyxy[:, [0, 2]] - info.pad_x) / info.ratio
@@ -264,7 +261,9 @@ def postprocess_yolo_output(
     boxes_xyxy[:, [0, 2]] = boxes_xyxy[:, [0, 2]].clip(0, info.original_width)
     boxes_xyxy[:, [1, 3]] = boxes_xyxy[:, [1, 3]].clip(0, info.original_height)
 
-    selected = non_max_suppression(boxes_xyxy, scores, iou_threshold, max_detections)
+    # Class-aware NMS: offset boxes per class so different classes never suppress each other.
+    offset = class_ids[:, None].astype(boxes_xyxy.dtype) * 8192.0
+    selected = non_max_suppression(boxes_xyxy + offset, scores, iou_threshold, max_detections)
     detections = []
     for index in selected:
         x1, y1, x2, y2 = boxes_xyxy[index].tolist()
