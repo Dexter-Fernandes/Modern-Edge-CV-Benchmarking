@@ -15,7 +15,7 @@ class SupportRegistryTest(unittest.TestCase):
             IMPLEMENTED_BENCHMARK_PATHS,
             frozenset(
                 BenchmarkPath(model, runtime, device, mode)
-                for model in ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l", "grounding-dino-tiny")
+                for model in ("yolov8n", "yolov10n", "yolo26n", "rtdetr-l", "grounding-dino-tiny", "depth-anything-v2-small")
                 for runtime, device, mode in (
                     ("onnxruntime", "cpu", "sync"),
                     ("onnxruntime", "cpu", "async"),

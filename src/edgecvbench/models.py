@@ -97,7 +97,7 @@ def expected_artifact_path(models_dir: str | Path, model: dict[str, Any], export
     if model.get("stages"):
         # Multi-graph model (e.g. SAM encoder + decoder): the directory holding the stage files.
         return model_dir
-    if export_format in model.get("artifact_files", {}):
+    if export_format in model.get("artifact_files", {}):  # e.g. depth: onnx -> model.onnx
         return model_dir / model["artifact_files"][export_format]
     if export_format == "openvino":
         return model_dir / "openvino"

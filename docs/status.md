@@ -229,3 +229,17 @@ Benchmark milestones:
 - Text handling: the text side (BERT, projection, phrase attention masks, position ids) is precomputed once for the fixed prompt and baked into the graph as constants. The graph takes only `pixel_values`; timing therefore EXCLUDES text encoding (a one-off cost).
 - Prompt: the 80 COCO names joined as `name.` phrases tokenise to 195 tokens, under the 256 limit, so one chunk suffices. `src/edgecvbench/gdino_prompt.py` holds a greedy `chunk_names` / `merge_chunk_detections` for prompts that overflow (one graph per chunk, merge detections, then NMS).
 - Parity caveat: the 900 decoder queries come from a top-k over near-tied encoder proposals, so index-wise ONNX vs PyTorch differences are large even when the detections agree. On 20 val2017 images (800x800, ORT CPU vs PyTorch CPU): index-wise max abs difference is 4.18 for logits and 0.885 for boxes; matching each PyTorch query scoring above 0.2 (364 queries) to its nearest ONNX query gives max abs box difference 4.4e-4 and max abs score difference 3.1e-3. Details are in `parity_report.json`.
+
+## Depth task: Depth Anything V2 Small on NYU Depth V2 (task E3b)
+
+- Config `configs/depth_v1.yaml` (`task: depth`), module `src/edgecvbench/tasks/depth.py`. Runtimes: ONNX Runtime CPU/CUDA, OpenVINO CPU, TensorRT FP16 CUDA (CUDA rows skip gracefully without a GPU). The OpenVINO IR is converted from the ONNX by `scripts/export/depth_anything_openvino.py` (FP32).
+- Data: the 654-image NYU test split from E3a (`data/nyuv2`, in-painted labelled depth, uint16 millimetres). Records are read from `test_ids.json` (the first `--max-images` ids).
+- Input: plain bicubic resize to 518x518 (no aspect preservation), RGB/255, ImageNet mean/std. Output: relative inverse depth `[1,518,518]`, larger = closer. The timed postprocess resizes it to the 480x640 GT resolution (bilinear). The accuracy pass saves those maps to `predictions.depth.npz` (float32, keyed by image id).
+- Evaluation protocol (as implemented, per image, then averaged over images):
+  - valid pixels: inside the Eigen crop (rows 45:471, cols 41:601) and `1e-3 < depth < 10 m` (mm converted to metres);
+  - least-squares scale and shift in disparity space over valid pixels: `s * pred + t ~= 1 / gt_depth`;
+  - the aligned disparity is clamped to `[1/10, 1/1e-3]` and inverted to depth;
+  - AbsRel = mean(|d - d*| / d*); delta1 = fraction with max(d/d*, d*/d) < 1.25.
+- Failed fits (fewer than two valid pixels, constant prediction, or scale <= 0) fall back to scale 0 and shift mean(1/gt), a constant-depth baseline. They are scored, not dropped, and counted in the `fit_failures` column.
+- Comparison with the Depth Anything V2 paper's zero-shot relative-depth NYU numbers: not made. The paper's code for that table is not part of this repo, so crop, clamping and alignment details cannot be confirmed to match; treat our AbsRel/delta1 as this repo's own protocol.
+- Shared-file edits: `Task` gained optional `load_records` and `write_predictions` hooks (used by depth, detection keeps the COCO defaults); `expected_artifact_path` honours a model's `artifact_files` mapping (the depth ONNX is `model.onnx`).

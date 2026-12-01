@@ -22,6 +22,11 @@ class Task:
     runtime_device_modes: tuple[tuple[str, str, str], ...] = ()
     # (adapter_factory, {stage: artifact path}) -> adapter, for multi-graph models. None = one artifact.
     make_adapter: Callable[..., Any] | None = None
+    # Optional overrides for tasks whose data/predictions are not COCO-shaped (e.g. depth on NYU).
+    # (data_dir, max_images) -> records with .image_id and .path
+    load_records: Callable[..., list[Any]] | None = None
+    # (output_dir, predictions) -> predictions file path; predictions are [{"image_id", ...}, ...]
+    write_predictions: Callable[..., Path] | None = None
 
 
 _TASKS: dict[str, Task] = {}
@@ -43,7 +48,7 @@ def load_task(config: dict[str, Any]) -> Task:
 
 def get_task(name: str) -> Task:
     if name not in _TASKS:
-        from . import detection, open_vocab_detection, promptable_segmentation  # noqa: F401  (register the built-in tasks)
+        from . import depth, detection, open_vocab_detection, promptable_segmentation  # noqa: F401  (register the built-in tasks)
 
     if name not in _TASKS:
         raise ValueError(f"Unknown task: {name}. Registered tasks: {', '.join(sorted(_TASKS))}")
