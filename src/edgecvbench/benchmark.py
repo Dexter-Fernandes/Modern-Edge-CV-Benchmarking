@@ -194,7 +194,7 @@ def _run_detection(
     records = (task.load_records or load_coco_image_records)(data_dir, max_images=max_images)
     factory = session_factory or runtime_plan.adapter_factory
     adapter = (
-        task.make_adapter(factory, stage_paths)
+        task.make_adapter(factory, stage_paths, model_config)
         if task.make_adapter
         else factory(stage_paths["model"])
     )
