@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 RESULT_FIELDS = [
+    "task",
     "model",
     "runtime",
     "device",
@@ -14,6 +15,10 @@ RESULT_FIELDS = [
     "artifact_size_mb",
     "status",
     "reason",
+    "accuracy_pass",
+    "timing_pass",
+    "evaluation_confidence_threshold",
+    "deployment_confidence_threshold",
     "AP",
     "AP50",
     "AP75",

@@ -128,6 +128,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write results.json and system.json without running inference.",
     )
+    benchmark.add_argument(
+        "--skip-accuracy",
+        action="store_true",
+        help="Run only the timed pass; accuracy columns stay empty.",
+    )
+    benchmark.add_argument(
+        "--skip-timing",
+        action="store_true",
+        help="Run only the untimed accuracy pass; timing columns stay empty.",
+    )
     benchmark.set_defaults(func=cmd_benchmark)
 
     suite = subparsers.add_parser(
@@ -181,6 +191,16 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["auto", "plain", "json", "off", "tqdm", "rich"],
         default="auto",
         help="Progress output for benchmark-suite rows.",
+    )
+    suite.add_argument(
+        "--skip-accuracy",
+        action="store_true",
+        help="Run only the timed pass; accuracy columns stay empty.",
+    )
+    suite.add_argument(
+        "--skip-timing",
+        action="store_true",
+        help="Run only the untimed accuracy pass; timing columns stay empty.",
     )
     suite.set_defaults(func=cmd_benchmark_suite)
 
@@ -257,6 +277,8 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
             max_images=args.max_images,
             warmup_iterations=args.warmup_iterations,
             measurement_iterations=args.measurement_iterations,
+            skip_accuracy=args.skip_accuracy,
+            skip_timing=args.skip_timing,
         )
         _write_json(output_dir / "results.json", results)
         _write_json(output_dir / "system.json", collect_system_metadata())

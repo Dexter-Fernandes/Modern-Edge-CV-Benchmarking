@@ -33,6 +33,17 @@ def run_benchmark_suite(
     outputs_root.mkdir(parents=True, exist_ok=True)
 
     rows = filter_matrix(expand_benchmark_matrix(config), args)
+    skip_accuracy = bool(getattr(args, "skip_accuracy", False))
+    skip_timing = bool(getattr(args, "skip_timing", False))
+    if skip_accuracy and skip_timing:
+        raise BenchmarkError("--skip-accuracy and --skip-timing cannot both be set.")
+    if skip_timing:
+        # Accuracy does not depend on mode or concurrency: one row per model x runtime x device.
+        first_rows: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for r in rows:
+            first_rows.setdefault((r["model"], r["runtime"], r["device"]), r)
+        rows = list(first_rows.values())
+    accuracy_cache: dict[tuple[str, str, str], dict[str, Any]] = {}
     results_rows = []
     run_outputs = []
     reserved_run_dirs: set[Path] = set()
@@ -78,6 +89,9 @@ def run_benchmark_suite(
                 "max_images": args.max_images,
                 "warmup_iterations": args.warmup_iterations,
                 "measurement_iterations": args.measurement_iterations,
+                "skip_accuracy": skip_accuracy,
+                "skip_timing": skip_timing,
+                "accuracy_cache": accuracy_cache,
             }
             request_callback = progress.request_callback()
             if request_callback is not None:

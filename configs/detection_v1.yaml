@@ -1,3 +1,5 @@
+task: detection
+
 project:
   id: detection_v1
   name: Object Detection V1
@@ -105,9 +107,15 @@ execution:
   warmup_iterations: 20
   measurement_iterations: 100
 
+# Deployment threshold: used by the timed pass only.
 postprocess:
   confidence_threshold: 0.25
   iou_threshold: 0.7
+  max_detections: 300
+
+# Untimed accuracy pass; COCO mAP uses a very low threshold.
+evaluation:
+  confidence_threshold: 0.001
   max_detections: 300
 
 outputs:
