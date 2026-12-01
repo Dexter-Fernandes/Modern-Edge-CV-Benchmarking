@@ -10,6 +10,7 @@ from statistics import mean, median
 from threading import Lock
 from typing import Any, Callable
 
+from . import power
 from .config import summarize_config
 from .reporting import RESULT_FIELDS
 from .detection import load_coco_image_records
@@ -96,7 +97,10 @@ def run_benchmark(
     skip_accuracy: bool = False,
     skip_timing: bool = False,
     accuracy_cache: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+    repeats: int = 1,
 ) -> dict[str, Any]:
+    if repeats < 1:
+        raise BenchmarkError("--repeats must be at least 1.")
     if skip_accuracy and skip_timing:
         raise BenchmarkError("--skip-accuracy and --skip-timing cannot both be set.")
     if max_images < 1:
@@ -138,6 +142,7 @@ def run_benchmark(
             skip_accuracy=skip_accuracy,
             skip_timing=skip_timing,
             accuracy_cache=accuracy_cache,
+            repeats=repeats,
         )
     except RuntimeAdapterError as exc:
         raise BenchmarkError(str(exc)) from exc
@@ -161,6 +166,7 @@ def _run_detection(
     skip_accuracy: bool = False,
     skip_timing: bool = False,
     accuracy_cache: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+    repeats: int = 1,
 ) -> dict[str, Any]:
     model_config = _model_config(config, model_id)
     try:
@@ -241,6 +247,7 @@ def _run_detection(
             iou_threshold=iou_threshold,
             max_detections=max_detections,
             progress_callback=progress_callback,
+            repeats=repeats,
         )
 
     row = {name: "" for name in RESULT_FIELDS}
@@ -343,9 +350,26 @@ def _run_accuracy_pass(
     }
 
 
-def _run_timing_pass(
+def _run_timing_pass(records: list[Any], *, repeats: int = 1, **kwargs: Any) -> dict[str, Any]:
+    """Run the timed pass `repeats` times (each with its own warmup) and aggregate (see power.aggregate_repeats)."""
+    meter = power.make_meter(kwargs["runtime_plan"].device)
+    start_conditions = power.read_conditions()
+    per_repeat = [_run_timing_repeat(records, meter=meter, **kwargs) for _ in range(repeats)]
+    end_conditions = power.read_conditions()
+    timing = power.aggregate_repeats(per_repeat)
+    timing.update(
+        governor_start=start_conditions["cpu_governor"],
+        governor_end=end_conditions["cpu_governor"],
+        cpu_temp_start_c=start_conditions["cpu_package_temp_c"],
+        cpu_temp_end_c=end_conditions["cpu_package_temp_c"],
+    )
+    return timing
+
+
+def _run_timing_repeat(
     records: list[Any],
     *,
+    meter: Any,
     adapter: Any,
     mode: str,
     runtime_plan: RuntimePlan,
@@ -376,6 +400,7 @@ def _run_timing_pass(
         max_detections=max_detections,
         progress_callback=progress_callback,
     )
+    meter.start()
     if mode == "sync":
         request_results, wall_time_ms = _run_sync_measurements(records, **common)
     elif runtime_plan.async_strategy == "native":
@@ -384,6 +409,7 @@ def _run_timing_pass(
         )
     else:
         request_results, wall_time_ms = _run_async_measurements(records, concurrency=concurrency, **common)
+    reading = meter.stop()
 
     total_times = [result.total_ms for result in request_results]
     timing = {
@@ -398,6 +424,7 @@ def _run_timing_pass(
         "iterations": measurements,
     }
     timing.update(_stage_columns(request_results))
+    timing.update(power.power_columns(reading, measurements))
     return timing
 
 
