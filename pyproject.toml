@@ -36,6 +36,9 @@ vision = [
 export = [
   "ultralytics>=8.3.0"
 ]
+sam = [
+  "timm>=1.0.0"
+]
 progress = [
   "rich>=13.7.0",
   "tqdm>=4.66.0"
