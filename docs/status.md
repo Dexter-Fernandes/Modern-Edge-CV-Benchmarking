@@ -111,6 +111,8 @@ Configured v1 models:
 | ONNX Runtime | Implemented for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` | Implemented for all v1 models via CUDA Execution Provider | Implemented for all v1 models | Implemented for all v1 models |
 | TensorRT | Not applicable | Implemented for all v1 models via TensorRT engine | Implemented for all v1 models | Implemented for all v1 models |
 | TensorRT FP16 (`tensorrt_fp16`) | Not applicable | Implemented for all v1 models via a `half=True` TensorRT engine (`<model>-fp16.engine`); unit-tested with fake sessions, not yet run on a GPU | Implemented for all v1 models | Implemented for all v1 models |
+| OpenVINO INT8 (`openvino_int8`) | NNCF post-training INT8 of the FP32 IR (`openvino-int8/`); see D3 | Not v1 target | Implemented for all v1 models | Implemented for all v1 models |
+| TensorRT INT8 (`tensorrt_int8`) | Not applicable | Code path and fake-session tests only (`<model>-int8.engine`, built on the pod with `export(format="engine", int8=True, data="coco128.yaml")`); not run on a GPU | Implemented for all v1 models | Implemented for all v1 models |
 
 ## Core Commands
 
@@ -259,3 +261,21 @@ YOLOv8n, OpenVINO CPU FP32, sync, accuracy pass only, full COCO val2017 (5000 im
 - `openvino.Core().available_devices` on this laptop is `['CPU', 'GPU']`, but the `GPU` entry is the **NVIDIA GeForce 940MX** (`FULL_DEVICE_NAME` "NVIDIA GeForce 940MX (dGPU)"), reached through NVIDIA's OpenCL ICD (`/etc/OpenCL/vendors/nvidia.icd`). The 940MX is Maxwell (compute capability 5.0) and the project does not run GPU rows on it, so no `openvino`/`gpu` row was added.
 - The Intel HD Graphics 620 (Kaby Lake GT2, `00:02.0`) is **not** exposed to OpenVINO: no Intel OpenCL/compute runtime (`intel-opencl-icd`, level-zero) is installed. Installing it needs a system package change, which was not made.
 - Result: the laptop has no integrated-GPU benchmark group. Laptop rows stay CPU-only; GPU rows come from the single RunPod GPU.
+
+## D3: INT8 runtimes (2026-12-01)
+
+- New runtimes `openvino_int8` (CPU, sync/async) and `tensorrt_int8` (CUDA, sync/async) for the four detection models. `detection_v1` now plans 140 rows (was 100). The SAM, depth and open-vocab configs are unchanged.
+- **Calibration data:** Ultralytics `coco128.yaml`, 128 images from COCO **train2017**. val2017 is never used for calibration. Calibration uses the benchmark's own preprocessing.
+- **`openvino_int8` method:** NNCF post-training quantization (`nncf.quantize`, `QuantizationPreset.MIXED`, `subset_size=128`) applied to the cached FP32 OpenVINO IR, not Ultralytics' int8 export, so the IR and preprocessing match the FP32 row. As in Ultralytics' own recipe, the Sigmoid ops and the detection head (name prefix of the last Sigmoid) stay float; a first run without that exclusion lost about 10.8 AP on `YOLOv8n` (50 images). RT-DETR-L uses `ModelType.TRANSFORMER`. Artifact: `models/artifacts/<id>/openvino-int8/`. Create with `prepare-models --export openvino_int8` (needs `pip install -e ".[int8,export]"` and a cached FP32 `openvino` artifact). The adapter is unchanged: `INFERENCE_PRECISION_HINT=f32` is still passed and runs fine on the INT8 IR; the value is recorded in results as `inference_precision_hint`.
+- **`tensorrt_int8` method:** code path and fake-session tests only; no GPU here. On the pod, `prepare-models --export tensorrt_int8` calls Ultralytics `export(format="engine", int8=True, data="coco128.yaml")` and stores `<id>-int8.engine`.
+- **Versions:** nncf 3.5.0, openvino 2026.5.0, ultralytics 8.4.224, numpy 2.5.5.
+- **Smoke (50 val2017 images, `--skip-timing`, CPU sync, outputs in `outputs/D3-<model>-openvino[_int8]-acc/`):**
+
+| Model | FP32 AP | INT8 AP | FP32 MB | INT8 MB |
+| --- | ---: | ---: | ---: | ---: |
+| YOLOv8n | 0.4478 | 0.4299 | 12.34 | 6.08 |
+| YOLOv10n | 0.4114 | 0.4007 | 9.16 | 4.2 |
+| YOLO26n | 0.4713 | 0.4669 | 9.64 | 3.56 |
+| RT-DETR-L | 0.5944 | 0.5896 | 123.29 | 52.99 |
+
+  The AP drops are from a 50-image sample, not publishable. The `YOLOv8n` drop (1.8 AP points) exceeds the 0.5 AP INT8 tolerance in the queue; the `YOLOv10n`, `YOLO26n` and `RT-DETR-L` drops are 1.1, 0.4 and 0.5 points. Re-check on the full val2017 run.

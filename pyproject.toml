@@ -33,6 +33,9 @@ vision = [
   "opencv-python-headless>=4.9.0",
   "pycocotools>=2.0.7"
 ]
+int8 = [
+  "nncf>=2.14.0"
+]
 export = [
   "ultralytics>=8.3.0"
 ]

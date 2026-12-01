@@ -63,7 +63,7 @@ class ModelPreparationTest(unittest.TestCase):
     def test_export_format_normalization_expands_all_and_deduplicates(self) -> None:
         self.assertEqual(
             normalize_export_formats(["onnx", "all", "onnx"]),
-            ["onnx", "openvino", "tensorrt", "tensorrt_fp16"],
+            ["onnx", "openvino", "tensorrt", "tensorrt_fp16", "openvino_int8", "tensorrt_int8"],
         )
 
     def test_model_selection_limits_manifest_to_requested_models(self) -> None:
@@ -92,6 +92,8 @@ class ModelPreparationTest(unittest.TestCase):
                 "yolov10n:artifacts/yolov10n/openvino",
                 "yolov10n:artifacts/yolov10n/yolov10n.engine",
                 "yolov10n:artifacts/yolov10n/yolov10n-fp16.engine",
+                "yolov10n:artifacts/yolov10n/openvino-int8",
+                "yolov10n:artifacts/yolov10n/yolov10n-int8.engine",
             ],
         )
 
@@ -111,6 +113,8 @@ class ModelPreparationTest(unittest.TestCase):
                 "yolo26n:artifacts/yolo26n/openvino",
                 "yolo26n:artifacts/yolo26n/yolo26n.engine",
                 "yolo26n:artifacts/yolo26n/yolo26n-fp16.engine",
+                "yolo26n:artifacts/yolo26n/openvino-int8",
+                "yolo26n:artifacts/yolo26n/yolo26n-int8.engine",
             ],
         )
 
@@ -149,6 +153,41 @@ class ModelPreparationTest(unittest.TestCase):
             self.assertTrue((root / "artifacts" / "yolov8n" / "yolov8n-fp16.engine").exists())
 
         self.assertEqual([call.get("half", False) for call in calls], [False, True])
+
+    def test_tensorrt_int8_export_passes_calibration_data(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+        calls = []
+
+        class FakeYolo:
+            def __init__(self, weights: str) -> None:
+                pass
+
+            def export(self, **kwargs: object) -> str:
+                calls.append(kwargs)
+                Path("exported.engine").write_bytes(b"engine")
+                return str(Path("exported.engine").resolve())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            weights = expected_weight_path(root, config["models"][0])
+            weights.parent.mkdir(parents=True)
+            weights.write_bytes(b"weights")
+            previous = Path.cwd()
+            os.chdir(root)
+            try:
+                with mock.patch("edgecvbench.models._load_ultralytics_class", return_value=FakeYolo):
+                    prepare_models(config, root, model_ids=["yolov8n"], export_formats=["tensorrt_int8"])
+            finally:
+                os.chdir(previous)
+
+            self.assertTrue((root / "artifacts" / "yolov8n" / "yolov8n-int8.engine").exists())
+
+        self.assertEqual(calls[0]["int8"], True)
+        self.assertEqual(calls[0]["data"], "coco128.yaml")
+
+    def test_openvino_int8_artifact_is_a_directory_next_to_fp32(self) -> None:
+        model = {"id": "yolov8n"}
+        self.assertEqual(expected_artifact_path("/m", model, "openvino_int8").as_posix(), "/m/artifacts/yolov8n/openvino-int8")
 
     def test_artifact_size_mb_sums_directory_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

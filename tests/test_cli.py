@@ -67,7 +67,7 @@ class CliWorkflowTest(unittest.TestCase):
 
             self.assertEqual(results["schema_version"], 1)
             self.assertEqual(results["run"]["kind"], "dry_run")
-            self.assertEqual(len(results["results"]), 100)
+            self.assertEqual(len(results["results"]), 140)
             self.assertEqual(results["results"][0]["status"], "planned")
             self.assertEqual(results["results"][0]["AP"], "")
 
@@ -78,7 +78,7 @@ class CliWorkflowTest(unittest.TestCase):
             with (output_dir / "results.csv").open("r", encoding="utf-8", newline="") as handle:
                 rows = list(csv.DictReader(handle))
 
-            self.assertEqual(len(rows), 100)
+            self.assertEqual(len(rows), 140)
             self.assertEqual(rows[0]["status"], "planned")
 
     def test_benchmark_auto_allocates_next_padded_output_dir(self) -> None:
@@ -404,7 +404,7 @@ class CliWorkflowTest(unittest.TestCase):
             with (outputs_root / "suite-run-001" / "results.json").open("r", encoding="utf-8") as handle:
                 results = json.load(handle)
 
-            self.assertEqual(len(results["results"]), 15)
+            self.assertEqual(len(results["results"]), 20)
             self.assertTrue(all(row["status"] == "planned" for row in results["results"]))
             self.assertTrue(all(row["model"] == "yolov10n" for row in results["results"]))
             self.assertEqual(
@@ -416,6 +416,8 @@ class CliWorkflowTest(unittest.TestCase):
                     ("tensorrt", "async"),
                     ("tensorrt_fp16", "sync"),
                     ("tensorrt_fp16", "async"),
+                    ("tensorrt_int8", "sync"),
+                    ("tensorrt_int8", "async"),
                 },
             )
 

@@ -29,6 +29,8 @@ models:
       - openvino
       - tensorrt
       - tensorrt_fp16
+      - openvino_int8
+      - tensorrt_int8
   - id: yolov10n
     display_name: YOLOv10n
     family: yolo
@@ -39,6 +41,8 @@ models:
       - openvino
       - tensorrt
       - tensorrt_fp16
+      - openvino_int8
+      - tensorrt_int8
   - id: yolo26n
     display_name: YOLO26n
     family: yolo
@@ -50,6 +54,8 @@ models:
       - openvino
       - tensorrt
       - tensorrt_fp16
+      - openvino_int8
+      - tensorrt_int8
   - id: rtdetr-l
     display_name: RT-DETR-L
     family: transformer_detector
@@ -60,6 +66,8 @@ models:
       - openvino
       - tensorrt
       - tensorrt_fp16
+      - openvino_int8
+      - tensorrt_int8
 
 runtimes:
   - id: openvino
@@ -90,6 +98,22 @@ runtimes:
   - id: tensorrt_fp16
     display_name: TensorRT FP16
     artifact: tensorrt_fp16
+    devices:
+      - cuda
+    modes:
+      - sync
+      - async
+  - id: openvino_int8
+    display_name: OpenVINO INT8
+    artifact: openvino_int8
+    devices:
+      - cpu
+    modes:
+      - sync
+      - async
+  - id: tensorrt_int8
+    display_name: TensorRT INT8
+    artifact: tensorrt_int8
     devices:
       - cuda
     modes:
