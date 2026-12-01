@@ -87,7 +87,40 @@ def write_fake_coco(data_dir: Path, models_dir: Path, config) -> None:
         path.write_bytes(b"x" * 1024 * 1024)
 
 
+class FakeLowResDecoder:
+    """EfficientViT-SAM-style decoder: three inputs only, 256x256 logits, positive on the left half."""
+
+    def __init__(self):
+        self.calls = []
+
+    def infer(self, feed):
+        self.calls.append(feed)
+        low = np.full((1, 1, 256, 256), -1.0, np.float32)
+        low[..., :128] = 1.0
+        return {"low_res_masks": low, "iou_predictions": np.ones((1, 1), np.float32)}
+
+
 class PureLogicTest(unittest.TestCase):
+    def test_lowres_postprocess_crops_padding_and_matches_torch(self):
+        # 40x80 image, side 1024 -> content 512x1024 of the 1024 square: the bottom half is padding.
+        low = np.random.default_rng(0).normal(size=(256, 256)).astype(np.float32)
+        out = ps.lowres_to_original(low, (40, 80), 1024)
+        self.assertEqual(out.shape, (40, 80))
+        try:
+            import torch
+            import torch.nn.functional as F
+        except ImportError:
+            return
+        t = F.interpolate(torch.from_numpy(low)[None, None], (1024, 1024), mode="bilinear", align_corners=False)
+        t = F.interpolate(t[..., :512, :1024], (40, 80), mode="bilinear", align_corners=False)[0, 0].numpy()
+        self.assertLess(float(np.abs(out - t).max()), 1e-4)
+        self.assertGreater(float(((out > 0) == (t > 0)).mean()), 0.999)
+
+    def test_lowres_postprocess_content_region_only(self):
+        low = np.zeros((256, 256), np.float32)
+        low[:128] = 1.0  # top half of the square == the 512-row content of a 2:1 image; padding stays 0
+        out = ps.lowres_to_original(low, (40, 80), 1024)
+        self.assertTrue((out[:36] > 0.9).all())
     def test_size_buckets_use_coco_area_thresholds(self):
         self.assertEqual(
             [ps.size_bucket(a) for a in (0, 1023, 1024, 9215, 9216, 1e6)],
@@ -131,12 +164,19 @@ class RegistrationAndConfigTest(unittest.TestCase):
         self.assertEqual(get_task("promptable_segmentation").name, "promptable_segmentation")
         config = load_config(CONFIG)
         self.assertEqual(config["task"], "promptable_segmentation")
+        load_task(config)
         rows = expand_benchmark_matrix(config)
         self.assertEqual(
-            sorted((r["runtime"], r["device"]) for r in rows),
-            [("onnxruntime", "cpu"), ("onnxruntime", "cuda"), ("openvino", "cpu"), ("tensorrt_fp16", "cuda")],
+            sorted((r["model"], r["runtime"], r["device"]) for r in rows),
+            sorted(
+                (m, r, d)
+                for m in ("mobilesam", "efficientvit-sam-l0")
+                for r, d in (("onnxruntime", "cpu"), ("onnxruntime", "cuda"), ("openvino", "cpu"), ("tensorrt_fp16", "cuda"))
+            ),
         )
-        self.assertTrue(all(r["status"] == "planned" for r in rows))
+        self.assertEqual(
+            {(r["model"], r["runtime"]) for r in rows if r["status"] == "skipped"}, {("efficientvit-sam-l0", "tensorrt_fp16")}
+        )  # no TensorRT export declared for it
 
     def test_load_task_registers_configured_models(self):
         load_task(load_config(CONFIG))
@@ -201,6 +241,35 @@ class PipelineTest(unittest.TestCase):
         adapter.infer({"image": np.zeros((1, 3, 64, 64), np.float32), "prompts": [], "orig_hw": (40, 80)})
         self.assertEqual(set(adapter.pop_stage_ms()), {"encoder_ms", "e2e_ms"})  # no boxes, no decoder sample
 
+    def test_decoder_io_from_config_drives_inputs_output_and_postprocess(self):
+        cfg = {m["id"]: m for m in self.config["models"]}["efficientvit-sam-l0"]
+        decoder = FakeLowResDecoder()
+        adapter = ps.make_adapter(
+            lambda path: FakeEncoder() if "encoder" in path.name else decoder,
+            {"encoder": Path("encoder.onnx"), "decoder": Path("decoder.onnx")},
+            cfg,
+        )
+        prompt = (np.zeros((1, 2, 2), np.float32), np.array([[2, 3]], np.float32))
+        masks = adapter.infer({"image": np.zeros((1, 3, 64, 64), np.float32), "prompts": [prompt], "orig_hw": (40, 80)})
+        self.assertEqual(set(decoder.calls[0]), {"image_embeddings", "point_coords", "point_labels"})
+        self.assertEqual(masks[0].shape, (40, 80))
+        self.assertTrue((masks[0][:, :38] > 0).all() and (masks[0][:, 42:] < 0).all())  # left half positive
+        self.assertIn("decoder_ms", adapter.pop_stage_ms())
+
+    def test_efficientvit_preprocess_uses_512_input_and_1024_prompt_frame(self):
+        cfg = {m["id"]: m for m in self.config["models"]}["efficientvit-sam-l0"]
+        pre, _ = ps.model_functions(cfg)
+        payload, _ = pre(self.data / "coco" / "val2017" / "000000000001.jpg", 1024)
+        self.assertEqual(payload["image"].shape, (1, 3, 512, 512))
+        coords, _ = payload["prompts"][0]
+        np.testing.assert_allclose(coords[0], [[0, 0], [512, 512]])  # 80x40 -> 1024x512 frame
+
+    def test_mobilesam_config_defaults_unchanged_and_params_in_rows(self):
+        cfg = {m["id"]: m for m in self.config["models"]}
+        self.assertNotIn("decoder_io", cfg["mobilesam"])
+        self.assertEqual(cfg["mobilesam"]["row_extra"]["params_m"], 10.130092)
+        self.assertEqual(cfg["efficientvit-sam-l0"]["row_extra"]["params_m"], 34.792784)
+
     def test_run_benchmark_reports_miou_and_stage_columns(self):
         row = run_benchmark(
             self.config,
@@ -228,12 +297,15 @@ class PipelineTest(unittest.TestCase):
     def test_markdown_report_uses_segmentation_columns(self):
         row = {"model": "mobilesam", "runtime": "onnxruntime", "device": "cpu", "mode": "sync", "concurrency": 1,
                "status": "completed", "mIoU": 0.7, "encoder_mean_ms": 10.0, "decoder_mean_ms": 2.0, "e2e_mean_ms": 30.0,
-               "artifact_size_mb": 42.4}
+               "artifact_size_mb": 42.4, "params_m": 10.13}
         path = Path(self._tmp.name) / "report.md"
         write_markdown_report(path, {"summary": {}, "run": {}}, [row])
         text = path.read_text()
         self.assertIn("| mIoU |", text)
         self.assertIn("Encoder ms/image", text)
+        self.assertIn("Size MB", text)
+        self.assertIn("Params M", text)
+        self.assertIn("10.13", text)
         self.assertNotIn("AP50", text)
 
 

@@ -56,6 +56,16 @@ def normalize_and_pad(image_rgb: np.ndarray, size: int, mean, std) -> np.ndarray
     return out[None]
 
 
+def lowres_to_original(logits: np.ndarray, orig_hw: tuple[int, int], side: int) -> np.ndarray:
+    """[h,w] low-res mask logits -> original-size logits, as upstream EfficientViT-SAM `postprocess_masks`:
+    bilinear to side x side, crop to the resized-image content, bilinear to (H, W) (half-pixel, no antialias)."""
+    import cv2
+
+    full = cv2.resize(np.ascontiguousarray(logits, np.float32), (side, side), interpolation=cv2.INTER_LINEAR)
+    crop_h, crop_w = resized_hw(orig_hw, side)
+    return cv2.resize(full[:crop_h, :crop_w], (orig_hw[1], orig_hw[0]), interpolation=cv2.INTER_LINEAR)
+
+
 @lru_cache(maxsize=2)
 def _qualifying_boxes(annotation_path: str) -> dict[int, list[dict]]:
     payload = json.loads(Path(annotation_path).read_text(encoding="utf-8"))
@@ -105,8 +115,15 @@ def model_functions(model_config: dict[str, Any]):
 class PromptableSegmentationAdapter:
     """Runs the encoder and then the decoder once per box; records per-stage latency of the last call."""
 
-    def __init__(self, encoder: Any, decoder: Any) -> None:
+    def __init__(self, encoder: Any, decoder: Any, decoder_io: dict[str, Any] | None = None) -> None:
         self.encoder, self.decoder = encoder, decoder
+        # Defaults = MobileSAM's graph (full-size `masks` out, mask_input/orig_im_size in). EfficientViT-SAM's
+        # decoder has only the three prompt inputs and ends at 256x256 logits: `lowres_side` then resizes
+        # them to that square, crops to the image content and resizes to the original size on the host.
+        io = decoder_io or {}
+        self.output_name = io.get("output", "masks")
+        self.extra_inputs = bool(io.get("extra_inputs", True))
+        self.lowres_side = io.get("lowres_side")
         self._state = threading.local()
         self._mask_input = np.zeros((1, 1, 256, 256), np.float32)
         self._has_mask = np.zeros(1, np.float32)
@@ -120,18 +137,14 @@ class PromptableSegmentationAdapter:
         for coords, labels in inputs["prompts"]:
             start = time.perf_counter()
             # Dict inputs; OpenVINO takes the dynamic num_points input as is (verified on a real run).
-            out = self.decoder.infer(
-                {
-                    "image_embeddings": embeddings,
-                    "point_coords": coords,
-                    "point_labels": labels,
-                    "mask_input": self._mask_input,
-                    "has_mask_input": self._has_mask,
-                    "orig_im_size": orig_hw,
-                }
-            )
+            feed = {"image_embeddings": embeddings, "point_coords": coords, "point_labels": labels}
+            if self.extra_inputs:
+                feed.update(mask_input=self._mask_input, has_mask_input=self._has_mask, orig_im_size=orig_hw)
+            mask = np.asarray(self.decoder.infer(feed)[self.output_name])[0, 0]
+            if self.lowres_side:  # host-side postprocess is part of the decoder stage's cost
+                mask = lowres_to_original(mask, inputs["orig_hw"], int(self.lowres_side))
             decoder_ms.append((time.perf_counter() - start) * 1000.0)
-            masks.append(np.asarray(out["masks"])[0, 0])
+            masks.append(mask)
         stages = {"encoder_ms": encoder_ms, "e2e_ms": encoder_ms + sum(decoder_ms)}
         if decoder_ms:  # per box; images without qualifying boxes have no decoder sample
             stages["decoder_ms"] = sum(decoder_ms) / len(decoder_ms)
@@ -143,8 +156,14 @@ class PromptableSegmentationAdapter:
         return stages
 
 
-def make_adapter(factory: Callable[[Path], Any], stage_paths: dict[str, Path]) -> PromptableSegmentationAdapter:
-    return PromptableSegmentationAdapter(factory(stage_paths["encoder"]), factory(stage_paths["decoder"]))
+def make_adapter(
+    factory: Callable[[Path], Any], stage_paths: dict[str, Path], model_config: dict[str, Any] | None = None
+) -> PromptableSegmentationAdapter:
+    return PromptableSegmentationAdapter(
+        factory(stage_paths["encoder"]),
+        factory(stage_paths["decoder"]),
+        (model_config or {}).get("decoder_io"),
+    )
 
 
 def evaluate(data_dir: str | Path, predictions_path: Path, image_ids: list[int]) -> dict[str, float | str]:

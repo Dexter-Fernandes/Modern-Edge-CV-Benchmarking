@@ -20,7 +20,11 @@ dataset:
 
 # A model is an encoder graph plus a decoder graph. `stages` maps each stage to its file per export
 # format, inside models/artifacts/<artifact_dir or id>/. OpenVINO reads the ONNX files directly.
-# A SAM-style model is added by copying this entry (E2b); `preprocess` is optional.
+# A SAM-style model is added by copying an entry. Optional per model: `preprocess` (mean/std,
+# `longest_side` = encoder input side, `prompt_longest_side` = frame the box points live in),
+# `decoder_io` (`output` name, `extra_inputs: false` for decoders with only the three prompt inputs,
+# `lowres_side` = host-side resize of low-res logits to that square, crop, resize to original),
+# `row_extra` (copied into result rows; `params_m` is shown in the report).
 models:
   - id: mobilesam
     display_name: MobileSAM
@@ -43,6 +47,35 @@ models:
     preprocess:
       pixel_mean: [123.675, 116.28, 103.53]
       pixel_std: [58.395, 57.12, 57.375]
+    row_extra:
+      params_m: 10.130092
+
+  - id: efficientvit-sam-l0
+    display_name: EfficientViT-SAM-L0
+    family: sam
+    source: onnx_stages
+    weights: efficientvit_sam_l0.pt
+    exports:
+      - onnx
+      - openvino
+    stages:
+      encoder:
+        onnx: encoder.onnx
+        openvino: encoder.onnx
+      decoder:
+        onnx: decoder.onnx
+        openvino: decoder.onnx
+    preprocess:
+      pixel_mean: [123.675, 116.28, 103.53]
+      pixel_std: [58.395, 57.12, 57.375]
+      longest_side: 512
+      prompt_longest_side: 1024
+    decoder_io:
+      output: low_res_masks
+      extra_inputs: false
+      lowres_side: 1024
+    row_extra:
+      params_m: 34.792784
 
 runtimes:
   - id: openvino

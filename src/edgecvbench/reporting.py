@@ -71,6 +71,7 @@ SEGMENTATION_REPORT_COLUMNS = _ID_COLUMNS + [
     ("Decoder ms/box", "decoder_mean_ms", "min"),
     ("End-to-end ms/image", "e2e_mean_ms", "min"),
     ("Size MB", "artifact_size_mb", "min"),
+    ("Params M", "params_m", "min"),
 ]
 
 
