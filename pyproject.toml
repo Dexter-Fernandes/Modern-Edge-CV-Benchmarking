@@ -43,6 +43,14 @@ depth = [
   "transformers>=4.45.0",
   "onnx>=1.16.0"
 ]
+esam = [
+  "einops>=0.7.0",
+  "omegaconf>=2.3.0",
+  "segment-anything>=1.0",
+  "torch>=2.1.0",
+  "onnx>=1.16.0",
+  "onnxruntime>=1.18.0"
+]
 progress = [
   "rich>=13.7.0",
   "tqdm>=4.66.0"
