@@ -50,6 +50,8 @@ def collect_result_versions(runtime: str) -> dict[str, str]:
         "openvino": libraries["openvino"],
         "tensorrt": _package_version("tensorrt"),
         "tensorrt_fp16": _package_version("tensorrt"),
+        "tensorrt_int8": _package_version("tensorrt"),
+        "openvino_int8": libraries["openvino"],
     }.get(runtime, "unknown")
 
     return {

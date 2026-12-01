@@ -12,13 +12,16 @@ class ModelError(ValueError):
     """Raised when model cache preparation cannot complete."""
 
 
-EXPORT_FORMATS = ("onnx", "openvino", "tensorrt", "tensorrt_fp16")
+EXPORT_FORMATS = ("onnx", "openvino", "tensorrt", "tensorrt_fp16", "openvino_int8", "tensorrt_int8")
 ULTRALYTICS_EXPORT_FORMATS = {
     "onnx": "onnx",
     "openvino": "openvino",
     "tensorrt": "engine",
     "tensorrt_fp16": "engine",
+    "tensorrt_int8": "engine",
 }
+# INT8 calibration: Ultralytics' 128-image COCO train2017 subset (never val2017).
+CALIBRATION_DATA = "coco128.yaml"
 
 
 def prepare_models(
@@ -108,6 +111,10 @@ def expected_artifact_path(models_dir: str | Path, model: dict[str, Any], export
         return model_dir / f"{model['id']}.engine"
     if export_format == "tensorrt_fp16":
         return model_dir / f"{model['id']}-fp16.engine"
+    if export_format == "tensorrt_int8":
+        return model_dir / f"{model['id']}-int8.engine"
+    if export_format == "openvino_int8":
+        return model_dir / "openvino-int8"
     raise ModelError(f"Unsupported export format '{export_format}'.")
 
 
@@ -161,7 +168,7 @@ def _validate_model_cache(
         for export_format in model["exports"]:
             artifact_path = expected_artifact_path(root, model, export_format)
             artifact_exists = artifact_path.exists()
-            artifact_type = "directory" if export_format == "openvino" else "file"
+            artifact_type = "directory" if export_format in {"openvino", "openvino_int8"} else "file"
             export_entries[export_format] = {
                 "path": str(artifact_path.relative_to(root)),
                 "exists": artifact_exists,
@@ -282,7 +289,17 @@ def _export_model_artifacts(
 
     for export_format, destination, event in pending_exports:
         destination.parent.mkdir(parents=True, exist_ok=True)
+        if export_format == "openvino_int8":
+            quantize_openvino_int8(
+                expected_artifact_path(root, model, "openvino"), destination, model, image_size, force=force
+            )
+            event["status"] = "exported"
+            events.append(event)
+            continue
         export_kwargs = {"half": True} if export_format == "tensorrt_fp16" else {}
+        if export_format == "tensorrt_int8":
+            # Pod-side calibration hook: TensorRT INT8 engine calibrated on coco128 (never val2017).
+            export_kwargs = {"int8": True, "data": CALIBRATION_DATA}
         exported = loaded.export(
             format=ULTRALYTICS_EXPORT_FORMATS[export_format],
             imgsz=image_size,
@@ -294,6 +311,57 @@ def _export_model_artifacts(
         events.append(event)
 
     return events
+
+
+def quantize_openvino_int8(
+    source: Path, destination: Path, model: dict[str, Any], image_size: int, *, force: bool = False
+) -> None:
+    """NNCF post-training INT8 quantization of the cached FP32 OpenVINO IR.
+
+    Calibrates on the coco128 train2017 images (never val2017) with the benchmark's own preprocessing.
+    """
+    if not source.exists():
+        raise ModelError(f"Cannot quantize {model['id']}: FP32 OpenVINO artifact missing at {source}")
+    try:
+        import nncf
+        import openvino as ov
+        from ultralytics.data.utils import check_det_dataset
+    except ImportError as exc:
+        raise ModelError('INT8 quantization needs nncf and ultralytics: pip install -e ".[int8,export]"') from exc
+    from .detection import preprocess_image, preprocess_rtdetr_image
+
+    preprocess = preprocess_rtdetr_image if model["family"] == "transformer_detector" else preprocess_image
+    images = sorted(Path(check_det_dataset(CALIBRATION_DATA)["train"]).glob("*.jpg"))
+    if not images:
+        raise ModelError("No calibration images found for coco128.")
+    xml_path = sorted(source.glob("*.xml"))[0]
+    calibration = nncf.Dataset(images, lambda path: preprocess(path, image_size)[0])
+    # Float detection head (Ultralytics' recipe): INT8 box/DFL decoding costs a lot of AP. The head scope is the
+    # name prefix of the last Sigmoid; Sigmoids and head ops are excluded from quantization.
+    fp32_model = ov.Core().read_model(xml_path)
+    ops = fp32_model.get_ordered_ops()
+    sigmoids = [op.get_friendly_name() for op in ops if op.get_type_name() == "Sigmoid"]
+    transformer = model["family"] == "transformer_detector"
+    ignored = nncf.IgnoredScope(
+        names=[
+            op.get_friendly_name()
+            for op in ops
+            if op.get_friendly_name() in sigmoids
+            or (sigmoids and op.get_friendly_name().startswith(sigmoids[-1].split("/", 1)[0]))
+        ]
+    )
+    quantized = nncf.quantize(
+        fp32_model,
+        calibration,
+        preset=nncf.QuantizationPreset.MIXED,
+        model_type=nncf.ModelType.TRANSFORMER if transformer else None,
+        subset_size=len(images),
+        ignored_scope=ignored,
+    )
+    if destination.exists() and force:
+        shutil.rmtree(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    ov.save_model(quantized, destination / xml_path.name)
 
 
 def _load_ultralytics_class(model: dict[str, Any]) -> Any:

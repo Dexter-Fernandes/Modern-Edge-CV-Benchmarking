@@ -76,6 +76,8 @@ Implemented infrastructure:
 - artifact-backed `RT-DETR-L` smoke validation across all configured v1 runtime rows
 - artifact-backed `YOLO26n` smoke validation across all configured v1 runtime rows
 
+Also configured (D3, not in the list above): `openvino_int8` (CPU sync/async, NNCF INT8) and `tensorrt_int8` (CUDA sync/async, fake-tested only; engine built on the pod) for all four models. `detection_v1` now plans 140 rows (was 100).
+
 Detailed status lives in `docs/status.md`.
 The interview/learning narrative lives in `story.md`.
 

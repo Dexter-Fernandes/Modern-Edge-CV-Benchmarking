@@ -305,6 +305,36 @@ class BenchmarkVerticalSliceTest(unittest.TestCase):
             self.assertEqual(row["artifact"], "tensorrt_fp16")
             self.assertEqual(row["artifact_size_mb"], 1.0)
 
+    def test_tensorrt_int8_cuda_sync_records_runtime_and_artifact_size(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            models_dir = root / "models"
+            _write_fake_coco_sample(data_dir)
+            artifact_path = expected_artifact_path(models_dir, config["models"][0], "tensorrt_int8")
+            artifact_path.parent.mkdir(parents=True, exist_ok=True)
+            artifact_path.write_bytes(b"\0" * 1024 * 1024)
+
+            results = run_benchmark(
+                config,
+                data_dir=data_dir,
+                models_dir=models_dir,
+                output_dir=root / "outputs",
+                selection=BenchmarkSelection("yolov8n", "tensorrt_int8", "cuda", "sync"),
+                max_images=1,
+                warmup_iterations=1,
+                measurement_iterations=2,
+                session_factory=FakeRuntimeAdapter,
+            )
+
+            row = results["results"][0]
+            self.assertEqual(row["status"], "completed")
+            self.assertEqual(row["runtime"], "tensorrt_int8")
+            self.assertEqual(row["artifact"], "tensorrt_int8")
+            self.assertEqual(row["artifact_size_mb"], 1.0)
+
     def test_yolov8n_tensorrt_cuda_async_with_fake_session(self) -> None:
         config = load_config(ROOT / "configs" / "detection_v1.yaml")
 

@@ -455,21 +455,21 @@ def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
             modes=implemented_modes(selection.model, selection.runtime, selection.device),
             async_strategy="threaded",
         )
-    if selection.runtime == "openvino":
+    if selection.runtime in {"openvino", "openvino_int8"}:
         return RuntimePlan(
-            runtime="openvino",
-            display_name="OpenVINO",
+            runtime=selection.runtime,
+            display_name="OpenVINO INT8" if selection.runtime == "openvino_int8" else "OpenVINO",
             device=selection.device,
-            artifact="openvino",
+            artifact=selection.runtime,
             adapter_factory=OpenVINOCPUAdapter,
             modes=implemented_modes(selection.model, selection.runtime, selection.device),
             async_strategy="native",
         )
-    if selection.runtime in {"tensorrt", "tensorrt_fp16"}:
-        fp16 = selection.runtime == "tensorrt_fp16"
+    if selection.runtime in {"tensorrt", "tensorrt_fp16", "tensorrt_int8"}:
+        suffix = {"tensorrt_fp16": " FP16", "tensorrt_int8": " INT8"}.get(selection.runtime, "")
         return RuntimePlan(
             runtime=selection.runtime,
-            display_name="TensorRT FP16" if fp16 else "TensorRT",
+            display_name="TensorRT" + suffix,
             device=selection.device,
             artifact=selection.runtime,
             adapter_factory=TensorRTCudaAdapter,

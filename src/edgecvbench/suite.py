@@ -717,7 +717,7 @@ def suite_preflight_row(
 
     if (
         not args.dry_run
-        and row["runtime"] in {"tensorrt", "tensorrt_fp16"}
+        and row["runtime"] in {"tensorrt", "tensorrt_fp16", "tensorrt_int8"}
         and row["device"] == "cuda"
     ):
         unavailable_reason = tensorrt_cuda_unavailable_reason()
@@ -726,7 +726,7 @@ def suite_preflight_row(
 
     if (
         args.dry_run
-        and row["runtime"] in {"onnxruntime", "tensorrt", "tensorrt_fp16"}
+        and row["runtime"] in {"onnxruntime", "tensorrt", "tensorrt_fp16", "tensorrt_int8"}
         and row["device"] == "cuda"
     ):
         return None
