@@ -9,6 +9,7 @@ Run: flock .../heavy.lock python scripts/export/grounding_dino.py --out <artifac
 """
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -28,7 +29,7 @@ MODEL_ID = "IDEA-Research/grounding-dino-tiny"
 SIZE = 800
 CONF = 0.2
 MEAN, STD = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)
-COCO = "/home/dexter/Personal/Modern-Edge-CV-Benchmarking/data/coco"
+COCO = os.environ.get("COCO_DIR", "data/coco")  # repo-relative default; set COCO_DIR to override
 
 
 # The tracer records the encoder's reference-point grid as float64, which ORT's GridSample
