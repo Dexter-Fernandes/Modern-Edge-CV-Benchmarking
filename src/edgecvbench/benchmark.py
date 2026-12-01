@@ -269,6 +269,9 @@ def _run_detection(
         )
     row.update(timing)
     row.update(collect_result_versions(runtime_plan.runtime))
+    precision_hint = getattr(adapter, "inference_precision_hint", None)
+    if isinstance(precision_hint, str):
+        row["inference_precision_hint"] = precision_hint
 
     summary = summarize_config(config)
     summary.update({"matrix_rows": 1, "planned_rows": 1, "skipped_rows": 0})
