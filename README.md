@@ -18,6 +18,7 @@ The first version is detection-only and focuses on:
 - `YOLOv10n`
 - `YOLO26n`
 - `RT-DETR-L`
+- `YOLOv8m` (CNN peer near RT-DETR-L's size; see `docs/status.md`)
 
 The benchmark compares deployment-oriented dimensions:
 

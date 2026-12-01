@@ -43,7 +43,7 @@ def main() -> None:
     parser.add_argument("--models-dir", default="models")
     root = Path(parser.parse_args().models_dir)
     out: dict[str, dict] = {}
-    for mid in ["yolov8n", "yolov10n", "yolo26n", "rtdetr-l"]:
+    for mid in ["yolov8n", "yolov10n", "yolo26n", "rtdetr-l", "yolov8m"]:
         out[mid] = {"params_m": round(ultralytics_params_m(root / "weights" / f"{mid}.pt"), 6), "method": "ultralytics fused, torch numel"}
     for mid in ["mobilesam", "efficientvit-sam-l0", "depth-anything-v2-small"]:
         total = json.loads((root / "artifacts" / mid / "parity.json").read_text())["params_millions"]

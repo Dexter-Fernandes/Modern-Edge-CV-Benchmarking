@@ -65,7 +65,7 @@ Implemented benchmark infrastructure:
 - v1 detection config at `configs/detection_v1.yaml`
 - COCO val2017 validation/download support
 - model cache validation with opt-in weight download/export
-- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L`
+- ONNX, OpenVINO, and TensorRT export support for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, `YOLOv8m`, and `RT-DETR-L`
 - model-family routing for YOLO-family, YOLO end-to-end, and transformer-detector postprocessing
 - COCO-format prediction output
 - COCO AP metrics: `AP`, `AP50`, `AP75`, `APs`, `APm`, `APl`
@@ -100,6 +100,7 @@ Configured v1 models:
 - `YOLOv10n`
 - `YOLO26n`
 - `RT-DETR-L`
+- `YOLOv8m` (size-matched CNN peer, task D5)
 
 `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` have implemented inference paths right now. `YOLO26n` uses YOLO26's default end-to-end detection head and has passed artifact-backed smoke validation. `RT-DETR-L` uses transformer-detector preprocessing and postprocessing, and its full configured runtime matrix has passed artifact-backed smoke validation.
 
@@ -287,3 +288,25 @@ YOLOv8n, OpenVINO CPU FP32, sync, accuracy pass only, full COCO val2017 (5000 im
 | RT-DETR-L | 0.5944 | 0.5896 | 123.29 | 52.99 |
 
   The AP drops are from a 50-image sample, not publishable. The `YOLOv8n` drop (1.8 AP points) exceeds the 0.5 AP INT8 tolerance in the queue; the `YOLOv10n`, `YOLO26n` and `RT-DETR-L` drops are 1.1, 0.4 and 0.5 points. Re-check on the full val2017 run.
+
+## D5: CNN peer near RT-DETR-L's size (2026-12-01): YOLOv8m
+
+Fused parameter counts (Ultralytics `model.fuse()`, torch numel, same method as `scripts/count_params.py`) against RT-DETR-L's 32.148 M (`models/params.json`):
+
+| Model | Params (M) | abs diff to RT-DETR-L (M) |
+|---|---|---|
+| yolov8l | 43.668 | 11.520 |
+| **yolov8m** | **25.886** | **6.262** |
+| yolo11l | 25.341 | 6.807 |
+| yolo26l | 24.807 | 7.341 |
+| yolov10l | 24.371 | 7.777 |
+| yolo26m | 20.411 | 11.737 |
+| yolo11m | 20.092 | 12.056 |
+| yolov10b | 19.066 | 13.082 |
+| yolov10m | 15.359 | 16.789 |
+
+No Ultralytics YOLO sits within 6 M of 32.15 M; the closest is `yolov8m` (25.886 M), which is in the already-supported non-end-to-end YOLOv8 family (same head/postprocess config as `yolov8n`: class-aware multi-label NMS). It is a configured model with the same four exports; TensorRT engines are not built on the laptop, so those rows skip.
+
+- Smoke (CPU sync, 10 images, warmup 2, 5 iterations): ONNX Runtime CPU AP 0.4739 (`outputs/D5-smoke-yolov8m-ort-cpu`), OpenVINO CPU AP 0.4739 (`outputs/D5-smoke-yolov8m-ov-cpu`); `params_m` 25.88608. Smoke numbers, not publishable.
+- Accuracy sanity (50 images, `--skip-timing`, OpenVINO CPU): YOLOv8m AP 0.5639 (`outputs/D5-ap50-yolov8m-ov-cpu`) vs YOLOv8n AP 0.4478 on the same images (`outputs/D5-ap50-yolov8n-ov-cpu`).
+- Row count formula: planned rows = models x (5 sync + 5 async x 4 concurrencies) = 5 x 25 = 125 for `detection_v1` (was 4 x 25 = 100).
