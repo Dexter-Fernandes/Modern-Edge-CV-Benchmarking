@@ -264,7 +264,11 @@ class _TensorRTExecutionResource:
                 self.stream,
             )
         _cuda_call(self.cuda, "cuStreamSynchronize", self.stream)
-        return host_outputs
+        # FP16 engines can expose half-precision outputs; decode boxes in float32 like the FP32 rows.
+        return [
+            output.astype(self.np.float32) if output.dtype == self.np.float16 else output
+            for output in host_outputs
+        ]
 
     def _set_input_shape(self, input_name: str, shape: tuple[int, ...]) -> None:
         if self.io.uses_tensor_api:

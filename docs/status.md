@@ -80,6 +80,7 @@ Implemented benchmark infrastructure:
 - suite progress modes: `plain`, `json`, `off`, `tqdm`, and `rich`
 - Rich suite progress uses a single live dashboard and captures backend stderr warnings so runtime noise does not corrupt the display
 - graceful skipped rows for unavailable hardware, missing artifacts, unsupported combinations, and unimplemented paths
+- `artifact_size_mb` in result rows (on-disk size of the runtime artifact; OpenVINO sums its directory) and in the Markdown report
 - Markdown reports with highlighted best values:
   higher is better for AP and throughput; lower is better for latency; all-equal columns are not highlighted
 
@@ -109,6 +110,7 @@ Configured v1 models:
 | OpenVINO | Implemented for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` | Not v1 target | Implemented for all v1 models | Implemented for all v1 models |
 | ONNX Runtime | Implemented for `YOLOv8n`, `YOLOv10n`, `YOLO26n`, and `RT-DETR-L` | Implemented for all v1 models via CUDA Execution Provider | Implemented for all v1 models | Implemented for all v1 models |
 | TensorRT | Not applicable | Implemented for all v1 models via TensorRT engine | Implemented for all v1 models | Implemented for all v1 models |
+| TensorRT FP16 (`tensorrt_fp16`) | Not applicable | Implemented for all v1 models via a `half=True` TensorRT engine (`<model>-fp16.engine`); unit-tested with fake sessions, not yet run on a GPU | Implemented for all v1 models | Implemented for all v1 models |
 
 ## Core Commands
 
@@ -144,6 +146,8 @@ TMPDIR=.tmp MPLCONFIGDIR=.tmp/matplotlib .venv/bin/edgecvbench benchmark-suite \
   --warmup-iterations 2 \
   --measurement-iterations 10
 ```
+
+Run the full val2017 benchmark on Colab (one model per session, results saved to Google Drive): [../notebooks/colab_full_benchmark.ipynb](../notebooks/colab_full_benchmark.ipynb). Colab results must record the GPU in `system.json` and should only be compared against rows from the same GPU.
 
 Regenerate a report from existing results:
 
@@ -186,7 +190,7 @@ Polish:
 
 - group reports so skipped rows do not visually dominate completed rows
 - document report highlighting policy in the public README
-- add model weight/artifact sizes to result rows
+- add parameter counts next to the artifact size already recorded in result rows (`artifact_size_mb`)
 
 ## Broader V1 Goals
 

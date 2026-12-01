@@ -25,6 +25,8 @@ class SupportRegistryTest(unittest.TestCase):
                     ("openvino", "cpu", "async"),
                     ("tensorrt", "cuda", "sync"),
                     ("tensorrt", "cuda", "async"),
+                    ("tensorrt_fp16", "cuda", "sync"),
+                    ("tensorrt_fp16", "cuda", "async"),
                 )
             ),
         )
@@ -36,6 +38,7 @@ class SupportRegistryTest(unittest.TestCase):
                 self.assertEqual(implemented_modes(model, "openvino", "cpu"), {"sync", "async"})
                 self.assertEqual(implemented_modes(model, "onnxruntime", "cuda"), {"sync", "async"})
                 self.assertEqual(implemented_modes(model, "tensorrt", "cuda"), {"sync", "async"})
+                self.assertEqual(implemented_modes(model, "tensorrt_fp16", "cuda"), {"sync", "async"})
 
     def test_is_implemented_path_checks_full_path(self) -> None:
         self.assertTrue(is_implemented_path(BenchmarkPath("yolov8n", "onnxruntime", "cpu", "sync")))

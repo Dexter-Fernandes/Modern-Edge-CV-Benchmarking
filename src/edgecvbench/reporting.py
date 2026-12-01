@@ -11,6 +11,7 @@ RESULT_FIELDS = [
     "mode",
     "concurrency",
     "artifact",
+    "artifact_size_mb",
     "status",
     "reason",
     "AP",
@@ -51,6 +52,7 @@ REPORT_MAX_COLUMNS = [
 ]
 REPORT_MIN_COLUMNS = [
     "latency_mean_ms",
+    "artifact_size_mb",
 ]
 
 
@@ -83,12 +85,12 @@ def write_markdown_report(path: Path, results: dict[str, Any], rows: list[dict[s
         handle.write(f"- Failed rows: {summary.get('failed_rows', 'unknown')}\n\n")
         handle.write("## Results\n\n")
         handle.write(
-            "| Model | Runtime | Device | Mode | Concurrency | Status | AP | AP50 | AP75 | APs | APm | APl | Latency mean ms | Throughput FPS |\n"
+            "| Model | Runtime | Device | Mode | Concurrency | Status | AP | AP50 | AP75 | APs | APm | APl | Latency mean ms | Throughput FPS | Size MB |\n"
         )
-        handle.write("| --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+        handle.write("| --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
         for row in rows:
             handle.write(
-                "| {model} | {runtime} | {device} | {mode} | {concurrency} | {status} | {ap} | {ap50} | {ap75} | {aps} | {apm} | {apl} | {latency} | {throughput} |\n".format(
+                "| {model} | {runtime} | {device} | {mode} | {concurrency} | {status} | {ap} | {ap50} | {ap75} | {aps} | {apm} | {apl} | {latency} | {throughput} | {size} |\n".format(
                     model=row.get("model", ""),
                     runtime=row.get("runtime", ""),
                     device=row.get("device", ""),
@@ -103,6 +105,7 @@ def write_markdown_report(path: Path, results: dict[str, Any], rows: list[dict[s
                     apl=format_report_value(row, "APl", column_maxima),
                     latency=format_report_value(row, "latency_mean_ms", column_minima),
                     throughput=format_report_value(row, "throughput_fps", column_maxima),
+                    size=format_report_value(row, "artifact_size_mb", column_minima),
                 )
             )
 

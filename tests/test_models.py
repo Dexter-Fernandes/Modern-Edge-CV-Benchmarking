@@ -1,10 +1,13 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from edgecvbench.config import load_config
 from edgecvbench.models import (
     ModelError,
+    artifact_size_mb,
     expected_artifact_path,
     expected_weight_path,
     normalize_export_formats,
@@ -60,7 +63,7 @@ class ModelPreparationTest(unittest.TestCase):
     def test_export_format_normalization_expands_all_and_deduplicates(self) -> None:
         self.assertEqual(
             normalize_export_formats(["onnx", "all", "onnx"]),
-            ["onnx", "openvino", "tensorrt"],
+            ["onnx", "openvino", "tensorrt", "tensorrt_fp16"],
         )
 
     def test_model_selection_limits_manifest_to_requested_models(self) -> None:
@@ -88,6 +91,7 @@ class ModelPreparationTest(unittest.TestCase):
                 "yolov10n:artifacts/yolov10n/yolov10n.onnx",
                 "yolov10n:artifacts/yolov10n/openvino",
                 "yolov10n:artifacts/yolov10n/yolov10n.engine",
+                "yolov10n:artifacts/yolov10n/yolov10n-fp16.engine",
             ],
         )
 
@@ -106,8 +110,55 @@ class ModelPreparationTest(unittest.TestCase):
                 "yolo26n:artifacts/yolo26n/yolo26n.onnx",
                 "yolo26n:artifacts/yolo26n/openvino",
                 "yolo26n:artifacts/yolo26n/yolo26n.engine",
+                "yolo26n:artifacts/yolo26n/yolo26n-fp16.engine",
             ],
         )
+
+    def test_fp16_export_passes_half_and_uses_distinct_artifact(self) -> None:
+        config = load_config(ROOT / "configs" / "detection_v1.yaml")
+        calls = []
+
+        class FakeYolo:
+            def __init__(self, weights: str) -> None:
+                pass
+
+            def export(self, **kwargs: object) -> str:
+                calls.append(kwargs)
+                Path("exported.engine").write_bytes(b"engine")
+                return str(Path("exported.engine").resolve())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            weights = expected_weight_path(root, config["models"][0])
+            weights.parent.mkdir(parents=True)
+            weights.write_bytes(b"weights")
+            previous = Path.cwd()
+            os.chdir(root)
+            try:
+                with mock.patch("edgecvbench.models._load_ultralytics_class", return_value=FakeYolo):
+                    prepare_models(
+                        config,
+                        root,
+                        model_ids=["yolov8n"],
+                        export_formats=["tensorrt", "tensorrt_fp16"],
+                    )
+            finally:
+                os.chdir(previous)
+
+            self.assertTrue((root / "artifacts" / "yolov8n" / "yolov8n.engine").exists())
+            self.assertTrue((root / "artifacts" / "yolov8n" / "yolov8n-fp16.engine").exists())
+
+        self.assertEqual([call.get("half", False) for call in calls], [False, True])
+
+    def test_artifact_size_mb_sums_directory_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.bin").write_bytes(b"\0" * 1024 * 1024)
+            (root / "sub").mkdir()
+            (root / "sub" / "b.bin").write_bytes(b"\0" * 1024 * 1024)
+
+            self.assertEqual(artifact_size_mb(root), 2.0)
+            self.assertEqual(artifact_size_mb(root / "a.bin"), 1.0)
 
     def test_unknown_model_selection_fails(self) -> None:
         config = load_config(ROOT / "configs" / "detection_v1.yaml")

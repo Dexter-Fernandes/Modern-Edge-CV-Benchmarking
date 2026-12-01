@@ -46,6 +46,7 @@ def collect_result_versions(runtime: str) -> dict[str, str]:
         "onnxruntime": libraries["onnxruntime"],
         "openvino": libraries["openvino"],
         "tensorrt": _package_version("tensorrt"),
+        "tensorrt_fp16": _package_version("tensorrt"),
     }.get(runtime, "unknown")
 
     return {

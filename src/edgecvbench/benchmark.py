@@ -21,7 +21,7 @@ from .detection import (
 )
 from .evaluation import EvaluationError, evaluate_coco_predictions
 from .metadata import collect_result_versions
-from .models import expected_artifact_path
+from .models import artifact_size_mb, expected_artifact_path
 from .runtimes import (
     OnnxRuntimeCpuAdapter,
     OnnxRuntimeCudaAdapter,
@@ -261,6 +261,7 @@ def _run_detection(
         "mode": mode,
         "concurrency": concurrency,
         "artifact": runtime_plan.artifact,
+        "artifact_size_mb": artifact_size_mb(artifact_path),
         "status": "completed",
         "reason": "",
         "AP": metrics["AP"],
@@ -338,12 +339,13 @@ def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
             modes=implemented_modes(selection.model, selection.runtime, selection.device),
             async_strategy="native",
         )
-    if selection.runtime == "tensorrt":
+    if selection.runtime in {"tensorrt", "tensorrt_fp16"}:
+        fp16 = selection.runtime == "tensorrt_fp16"
         return RuntimePlan(
-            runtime="tensorrt",
-            display_name="TensorRT",
+            runtime=selection.runtime,
+            display_name="TensorRT FP16" if fp16 else "TensorRT",
             device=selection.device,
-            artifact="tensorrt",
+            artifact=selection.runtime,
             adapter_factory=TensorRTCudaAdapter,
             modes=implemented_modes(selection.model, selection.runtime, selection.device),
             async_strategy="threaded",

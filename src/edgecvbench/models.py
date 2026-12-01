@@ -11,11 +11,12 @@ class ModelError(ValueError):
     """Raised when model cache preparation cannot complete."""
 
 
-EXPORT_FORMATS = ("onnx", "openvino", "tensorrt")
+EXPORT_FORMATS = ("onnx", "openvino", "tensorrt", "tensorrt_fp16")
 ULTRALYTICS_EXPORT_FORMATS = {
     "onnx": "onnx",
     "openvino": "openvino",
     "tensorrt": "engine",
+    "tensorrt_fp16": "engine",
 }
 
 
@@ -99,7 +100,16 @@ def expected_artifact_path(models_dir: str | Path, model: dict[str, Any], export
         return model_dir / f"{model['id']}.onnx"
     if export_format == "tensorrt":
         return model_dir / f"{model['id']}.engine"
+    if export_format == "tensorrt_fp16":
+        return model_dir / f"{model['id']}-fp16.engine"
     raise ModelError(f"Unsupported export format '{export_format}'.")
+
+
+def artifact_size_mb(path: str | Path) -> float:
+    """On-disk size of an artifact file or directory (OpenVINO), in MiB."""
+    path = Path(path)
+    files = [path] if path.is_file() else [item for item in path.rglob("*") if item.is_file()]
+    return round(sum(item.stat().st_size for item in files) / (1024 * 1024), 2)
 
 
 def _validate_model_cache(
@@ -242,10 +252,12 @@ def _export_model_artifacts(
 
     for export_format, destination, event in pending_exports:
         destination.parent.mkdir(parents=True, exist_ok=True)
+        export_kwargs = {"half": True} if export_format == "tensorrt_fp16" else {}
         exported = loaded.export(
             format=ULTRALYTICS_EXPORT_FORMATS[export_format],
             imgsz=image_size,
             batch=batch_size,
+            **export_kwargs,
         )
         _materialize_export(Path(exported), destination, force=force)
         event["status"] = "exported"

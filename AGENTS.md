@@ -25,6 +25,8 @@ Implemented paths:
 - `YOLOv8n` OpenVINO CPU async
 - `YOLOv8n` TensorRT CUDA sync
 - `YOLOv8n` TensorRT CUDA async
+- `YOLOv8n` TensorRT FP16 CUDA sync
+- `YOLOv8n` TensorRT FP16 CUDA async
 - `YOLOv10n` ONNX Runtime CPU sync
 - `YOLOv10n` ONNX Runtime CPU async
 - `YOLOv10n` ONNX Runtime CUDA sync
@@ -33,6 +35,8 @@ Implemented paths:
 - `YOLOv10n` OpenVINO CPU async
 - `YOLOv10n` TensorRT CUDA sync
 - `YOLOv10n` TensorRT CUDA async
+- `YOLOv10n` TensorRT FP16 CUDA sync
+- `YOLOv10n` TensorRT FP16 CUDA async
 - `YOLO26n` ONNX Runtime CPU sync
 - `YOLO26n` ONNX Runtime CPU async
 - `YOLO26n` ONNX Runtime CUDA sync
@@ -41,6 +45,8 @@ Implemented paths:
 - `YOLO26n` OpenVINO CPU async
 - `YOLO26n` TensorRT CUDA sync
 - `YOLO26n` TensorRT CUDA async
+- `YOLO26n` TensorRT FP16 CUDA sync
+- `YOLO26n` TensorRT FP16 CUDA async
 - `RT-DETR-L` ONNX Runtime CPU sync
 - `RT-DETR-L` ONNX Runtime CPU async
 - `RT-DETR-L` ONNX Runtime CUDA sync
@@ -49,6 +55,8 @@ Implemented paths:
 - `RT-DETR-L` OpenVINO CPU async
 - `RT-DETR-L` TensorRT CUDA sync
 - `RT-DETR-L` TensorRT CUDA async
+- `RT-DETR-L` TensorRT FP16 CUDA sync
+- `RT-DETR-L` TensorRT FP16 CUDA async
 
 Implemented infrastructure:
 

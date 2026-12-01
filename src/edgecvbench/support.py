@@ -22,6 +22,8 @@ IMPLEMENTED_RUNTIME_DEVICE_MODES = (
     ("openvino", "cpu", "async"),
     ("tensorrt", "cuda", "sync"),
     ("tensorrt", "cuda", "async"),
+    ("tensorrt_fp16", "cuda", "sync"),
+    ("tensorrt_fp16", "cuda", "async"),
 )
 
 IMPLEMENTED_BENCHMARK_PATHS = frozenset(
@@ -70,10 +72,10 @@ def suite_unsupported_reason(row: dict[str, Any]) -> str | None:
     if path.model not in IMPLEMENTED_MODELS:
         return "benchmark path is not implemented for this model"
 
-    if path.runtime not in {"onnxruntime", "openvino", "tensorrt"}:
+    if path.runtime not in {"onnxruntime", "openvino", "tensorrt", "tensorrt_fp16"}:
         return "benchmark path is not implemented for this runtime"
 
-    if path.runtime == "tensorrt" and path.device != "cuda":
+    if path.runtime in {"tensorrt", "tensorrt_fp16"} and path.device != "cuda":
         return "benchmark path is not implemented for this device"
 
     if path.device != "cpu":
