@@ -229,3 +229,13 @@ Benchmark milestones:
 - Text handling: the text side (BERT, projection, phrase attention masks, position ids) is precomputed once for the fixed prompt and baked into the graph as constants. The graph takes only `pixel_values`; timing therefore EXCLUDES text encoding (a one-off cost).
 - Prompt: the 80 COCO names joined as `name.` phrases tokenise to 195 tokens, under the 256 limit, so one chunk suffices. `src/edgecvbench/gdino_prompt.py` holds a greedy `chunk_names` / `merge_chunk_detections` for prompts that overflow (one graph per chunk, merge detections, then NMS).
 - Parity caveat: the 900 decoder queries come from a top-k over near-tied encoder proposals, so index-wise ONNX vs PyTorch differences are large even when the detections agree. On 20 val2017 images (800x800, ORT CPU vs PyTorch CPU): index-wise max abs difference is 4.18 for logits and 0.885 for boxes; matching each PyTorch query scoring above 0.2 (364 queries) to its nearest ONNX query gives max abs box difference 4.4e-4 and max abs score difference 3.1e-3. Details are in `parity_report.json`.
+
+## D1: detection accuracy check (2026-12-01)
+
+YOLOv8n, OpenVINO CPU FP32, sync, accuracy pass only, full COCO val2017 (5000 images), laptop, evaluation threshold 0.001.
+
+- Measured: AP 0.3727, AP50 0.5256, AP75 0.4049 (`outputs/D1-yolov8n-openvino-cpu-val2017/results.json`).
+- Published: Ultralytics YOLOv8n box mAP50-95 about 37.3 at 640. Source: Ultralytics YOLOv8 docs model table, quoted from memory, not re-fetched during this run.
+- Before the fix: AP 0.3586 (`outputs/D1-yolov8n-openvino-cpu-val2017-before-fix`). Cause: single-class argmax plus class-agnostic NMS in `postprocess_yolo_output`. Now multi-label candidates with class-aware NMS, as Ultralytics validation does. Earlier YOLO-family AP numbers are not comparable.
+- Command: `edgecvbench benchmark --config configs/detection_v1.yaml --model yolov8n --runtime openvino --device cpu --mode sync --skip-timing --max-images 5000 --output-dir outputs/D1-yolov8n-openvino-cpu-val2017`
+- Sanity (200 images, `--skip-timing`): YOLOv10n AP 0.4353 (`outputs/D1-sanity-yolov10n-200`). YOLO26n and RT-DETR-L were still queued when this was written.

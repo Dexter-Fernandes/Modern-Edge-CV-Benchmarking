@@ -212,6 +212,20 @@ class DetectionPipelineTest(unittest.TestCase):
         self.assertEqual(detections[0]["category_id"], 3)
         self.assertAlmostEqual(detections[0]["score"], 0.8, places=5)
 
+    def test_yolo_nms_is_class_aware_and_multi_label(self) -> None:
+        import numpy as np
+
+        # Two identical boxes: class 0 (person) and class 2 (car) both score high; same box, different classes.
+        row = np.zeros(84, dtype=np.float32)
+        row[:4] = [320, 320, 100, 100]
+        row[4] = 0.9
+        row[4 + 2] = 0.8
+        info = LetterboxInfo(ratio=1.0, pad_x=0.0, pad_y=0.0, original_width=640, original_height=640, input_size=640)
+        detections = postprocess_yolo_output(
+            [row[:, None]], info, confidence_threshold=0.001, iou_threshold=0.7, max_detections=300
+        )
+        self.assertEqual(sorted(d["category_id"] for d in detections), [1, 3])
+
 
 if __name__ == "__main__":
     unittest.main()
