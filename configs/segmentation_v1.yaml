@@ -24,7 +24,7 @@ dataset:
 # `longest_side` = encoder input side, `prompt_longest_side` = frame the box points live in),
 # `decoder_io` (`output` name, `extra_inputs: false` for decoders with only the three prompt inputs,
 # `lowres_side` = host-side resize of low-res logits to that square, crop, resize to original),
-# `row_extra` (copied into result rows; `params_m` is shown in the report).
+# `row_extra` (copied into result rows). `params_m` comes from models/params.json (scripts/count_params.py); a `row_extra.params_m` is only the fallback when that file has no entry.
 models:
   - id: mobilesam
     display_name: MobileSAM

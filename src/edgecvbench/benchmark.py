@@ -16,7 +16,7 @@ from .reporting import RESULT_FIELDS
 from .detection import load_coco_image_records
 from .evaluation import EvaluationError
 from .metadata import collect_result_versions
-from .models import artifact_paths, artifact_size_mb
+from .models import artifact_paths, artifact_size_mb, load_params_m
 from .runtimes import (
     OnnxRuntimeCpuAdapter,
     OnnxRuntimeCudaAdapter,
@@ -279,6 +279,10 @@ def _run_detection(
         )
     row.update(timing)
     row.update(model_config.get("row_extra", {}))
+    # params_m precedence: models/params.json (scripts/count_params.py), then config row_extra.params_m.
+    params_m = load_params_m(models_dir, model_id)
+    if params_m is not None:
+        row["params_m"] = params_m
     row.update(collect_result_versions(runtime_plan.runtime))
     precision_hint = getattr(adapter, "inference_precision_hint", None)
     if isinstance(precision_hint, str):

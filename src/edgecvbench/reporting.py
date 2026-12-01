@@ -13,6 +13,7 @@ RESULT_FIELDS = [
     "concurrency",
     "artifact",
     "artifact_size_mb",
+    "params_m",
     "status",
     "reason",
     "accuracy_pass",
@@ -70,6 +71,7 @@ DETECTION_REPORT_COLUMNS = _ID_COLUMNS + [
     ("Latency mean ms", "latency_mean_ms", "min"),
     ("Throughput FPS", "throughput_fps", "max"),
     ("Size MB", "artifact_size_mb", "min"),
+    ("Params M", "params_m", "min"),
 ]
 SEGMENTATION_REPORT_COLUMNS = _ID_COLUMNS + [
     ("mIoU", "mIoU", "max"),
