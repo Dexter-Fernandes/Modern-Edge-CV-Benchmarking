@@ -65,7 +65,8 @@ class RuntimeAvailabilityTest(unittest.TestCase):
         session = SlowSession()
         adapter = OnnxRuntimeCudaAdapter.__new__(OnnxRuntimeCudaAdapter)
         adapter.session = session
-        adapter.input_name = "images"
+        adapter.input_names = ["images"]
+        adapter.output_names = ["out"]
         adapter._lock = Lock()
 
         start = Barrier(8)
@@ -126,3 +127,83 @@ class RuntimeAvailabilityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NamedInputsTest(unittest.TestCase):
+    def test_two_input_onnx_cpu_dict_and_array(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        import numpy as np
+        import onnx
+        from onnx import TensorProto, helper
+
+        graph = helper.make_graph(
+            [helper.make_node("Add", ["a", "b"], ["sum"]), helper.make_node("Sub", ["a", "b"], ["diff"])],
+            "g",
+            [helper.make_tensor_value_info(n, TensorProto.FLOAT, [2]) for n in ("a", "b")],
+            [helper.make_tensor_value_info(n, TensorProto.FLOAT, [2]) for n in ("sum", "diff")],
+        )
+        model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        model.ir_version = 8
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.onnx"
+            onnx.save(model, path)
+            from edgecvbench.runtimes import OnnxRuntimeCpuAdapter
+
+            adapter = OnnxRuntimeCpuAdapter(path)
+            a, b = np.array([3, 4], np.float32), np.array([1, 1], np.float32)
+            out = adapter.infer({"a": a, "b": b})
+            self.assertEqual(list(out), ["sum", "diff"])
+            self.assertEqual(out["sum"].tolist(), [4, 5])
+            self.assertEqual(out["diff"].tolist(), [2, 3])
+
+            single = OnnxRuntimeCpuAdapter(path).infer  # legacy array form feeds first input only
+            with self.assertRaises(Exception):
+                single(a)  # second input missing -> ORT error; single-input path covered below
+
+    def test_single_input_array_returns_list(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        import numpy as np
+        import onnx
+        from onnx import TensorProto, helper
+
+        graph = helper.make_graph(
+            [helper.make_node("Relu", ["x"], ["y"])],
+            "g",
+            [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2])],
+        )
+        model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        model.ir_version = 8
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.onnx"
+            onnx.save(model, path)
+            from edgecvbench.runtimes import OnnxRuntimeCpuAdapter
+
+            out = OnnxRuntimeCpuAdapter(path).infer(np.array([-1, 2], np.float32))
+            self.assertIsInstance(out, list)
+            self.assertEqual(out[0].tolist(), [0, 2])
+
+    def test_openvino_precision_hint_passed(self) -> None:
+        import sys
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        fake_ov = mock.MagicMock()
+        compiled = fake_ov.Core.return_value.compile_model.return_value
+        compiled.inputs = [mock.MagicMock()]
+        compiled.outputs = [mock.MagicMock()]
+        with tempfile.TemporaryDirectory() as tmp:
+            xml = Path(tmp) / "m.xml"
+            xml.write_text("")
+            with mock.patch.dict(sys.modules, {"openvino": fake_ov}):
+                from edgecvbench.runtimes import OpenVINOCPUAdapter
+
+                adapter = OpenVINOCPUAdapter(xml)
+        args = fake_ov.Core.return_value.compile_model.call_args.args
+        self.assertEqual(args[1:], ("CPU", {"INFERENCE_PRECISION_HINT": "f32"}))
+        self.assertEqual(adapter.inference_precision_hint, "f32")
