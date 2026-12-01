@@ -253,3 +253,9 @@ YOLOv8n, OpenVINO CPU FP32, sync, accuracy pass only, full COCO val2017 (5000 im
 - Before the fix: AP 0.3586 (`outputs/D1-yolov8n-openvino-cpu-val2017-before-fix`). Cause: single-class argmax plus class-agnostic NMS in `postprocess_yolo_output`. Now multi-label candidates with class-aware NMS, as Ultralytics validation does. Earlier YOLO-family AP numbers are not comparable.
 - Command: `edgecvbench benchmark --config configs/detection_v1.yaml --model yolov8n --runtime openvino --device cpu --mode sync --skip-timing --max-images 5000 --output-dir outputs/D1-yolov8n-openvino-cpu-val2017`
 - Sanity (200 images, `--skip-timing`): YOLOv10n AP 0.4353 (`outputs/D1-sanity-yolov10n-200`). YOLO26n and RT-DETR-L were still queued when this was written.
+
+## D6: OpenVINO on the integrated GPU (2026-12-01): not available, no path added
+
+- `openvino.Core().available_devices` on this laptop is `['CPU', 'GPU']`, but the `GPU` entry is the **NVIDIA GeForce 940MX** (`FULL_DEVICE_NAME` "NVIDIA GeForce 940MX (dGPU)"), reached through NVIDIA's OpenCL ICD (`/etc/OpenCL/vendors/nvidia.icd`). The 940MX is Maxwell (compute capability 5.0) and the project does not run GPU rows on it, so no `openvino`/`gpu` row was added.
+- The Intel HD Graphics 620 (Kaby Lake GT2, `00:02.0`) is **not** exposed to OpenVINO: no Intel OpenCL/compute runtime (`intel-opencl-icd`, level-zero) is installed. Installing it needs a system package change, which was not made.
+- Result: the laptop has no integrated-GPU benchmark group. Laptop rows stay CPU-only; GPU rows come from the single RunPod GPU.
