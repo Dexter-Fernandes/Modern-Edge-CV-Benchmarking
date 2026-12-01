@@ -439,7 +439,10 @@ class OpenVINOCPUAdapter:
         self.input_names = [_openvino_port_name(p, i) for i, p in enumerate(self.input_ports)]
         self.output_ports = list(self.compiled_model.outputs)
         self.output_names = [_openvino_port_name(p, i) for i, p in enumerate(self.output_ports)]
+        # A port can carry several names (e.g. ONNX graph input plus an internal tensor name); accept any.
         self._ports_by_name = dict(zip(self.input_names, self.input_ports))
+        for port in self.input_ports:
+            self._ports_by_name.update({name: port for name in getattr(port, "names", ())})
         self._ov = ov
 
     def _feed(self, inputs: Any) -> tuple[dict[Any, Any], bool]:
@@ -483,8 +486,8 @@ def _openvino_xml_path(model_path: Path) -> Path:
         raise RuntimeAdapterError(f"Missing OpenVINO model artifact: {model_path}")
 
     if model_path.is_file():
-        if model_path.suffix != ".xml":
-            raise RuntimeAdapterError(f"Expected an OpenVINO .xml model file: {model_path}")
+        if model_path.suffix not in {".xml", ".onnx"}:  # OpenVINO's ONNX frontend reads .onnx directly
+            raise RuntimeAdapterError(f"Expected an OpenVINO .xml or .onnx model file: {model_path}")
         return model_path
 
     xml_files = sorted(model_path.glob("*.xml"))

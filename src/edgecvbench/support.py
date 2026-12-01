@@ -26,7 +26,7 @@ IMPLEMENTED_RUNTIME_DEVICE_MODES = (
     ("tensorrt_fp16", "cuda", "async"),
 )
 
-IMPLEMENTED_BENCHMARK_PATHS = frozenset(
+IMPLEMENTED_BENCHMARK_PATHS = set(
     BenchmarkPath(model, runtime, device, mode)
     for model in IMPLEMENTED_MODELS
     for runtime, device, mode in IMPLEMENTED_RUNTIME_DEVICE_MODES
@@ -39,6 +39,15 @@ IMPLEMENTED_PATHS_MESSAGE = "Implemented benchmark paths: " + ", ".join(
         key=lambda item: (item.model, item.runtime, item.device, item.mode),
     )
 )
+
+
+def register_models(model_ids: Any, runtime_device_modes: Any) -> None:
+    """Task modules declare their implemented (runtime, device, mode) rows for the configured models."""
+    IMPLEMENTED_BENCHMARK_PATHS.update(
+        BenchmarkPath(model, runtime, device, mode)
+        for model in model_ids
+        for runtime, device, mode in runtime_device_modes
+    )
 
 
 def benchmark_path_from_selection(selection: Any) -> BenchmarkPath:
