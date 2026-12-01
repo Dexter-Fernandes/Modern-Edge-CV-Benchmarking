@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from importlib import metadata
 from typing import Any
 
+from . import power
+
 
 def collect_system_metadata() -> dict[str, Any]:
     return {
@@ -26,6 +28,7 @@ def collect_system_metadata() -> dict[str, Any]:
         "libraries": collect_library_versions(),
         "docker": _docker_version(),
         "nvidia": _nvidia_metadata(),
+        "cpu_conditions_at_capture": power.read_conditions(),
     }
 
 

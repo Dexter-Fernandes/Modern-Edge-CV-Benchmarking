@@ -94,6 +94,7 @@ def run_benchmark_suite(
                 "skip_accuracy": skip_accuracy,
                 "skip_timing": skip_timing,
                 "accuracy_cache": accuracy_cache,
+                "repeats": int(getattr(args, "repeats", 1)),
             }
             request_callback = progress.request_callback()
             if request_callback is not None:

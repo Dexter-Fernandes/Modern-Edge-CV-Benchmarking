@@ -138,6 +138,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run only the untimed accuracy pass; timing columns stay empty.",
     )
+    benchmark.add_argument(
+        "--repeats",
+        type=int,
+        default=1,
+        help="Re-run the timed pass N times (each with warmup); rows report medians plus latency_mean_ms_stdev.",
+    )
     benchmark.set_defaults(func=cmd_benchmark)
 
     suite = subparsers.add_parser(
@@ -201,6 +207,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-timing",
         action="store_true",
         help="Run only the untimed accuracy pass; timing columns stay empty.",
+    )
+    suite.add_argument(
+        "--repeats",
+        type=int,
+        default=1,
+        help="Re-run the timed pass N times (each with warmup); rows report medians plus latency_mean_ms_stdev.",
     )
     suite.set_defaults(func=cmd_benchmark_suite)
 
@@ -281,6 +293,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
             measurement_iterations=args.measurement_iterations,
             skip_accuracy=args.skip_accuracy,
             skip_timing=args.skip_timing,
+            repeats=args.repeats,
         )
         _write_json(output_dir / "results.json", results)
         _write_json(output_dir / "system.json", collect_system_metadata())
