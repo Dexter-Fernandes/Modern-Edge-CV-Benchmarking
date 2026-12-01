@@ -174,9 +174,7 @@ class RegistrationAndConfigTest(unittest.TestCase):
                 for r, d in (("onnxruntime", "cpu"), ("onnxruntime", "cuda"), ("openvino", "cpu"), ("tensorrt_fp16", "cuda"))
             ),
         )
-        self.assertEqual(
-            {(r["model"], r["runtime"]) for r in rows if r["status"] == "skipped"}, {("efficientvit-sam-l0", "tensorrt_fp16")}
-        )  # no TensorRT export declared for it
+        self.assertEqual([r for r in rows if r["status"] == "skipped"], [])  # both models declare tensorrt_fp16 (P1)
 
     def test_load_task_registers_configured_models(self):
         load_task(load_config(CONFIG))

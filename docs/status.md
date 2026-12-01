@@ -310,3 +310,31 @@ No Ultralytics YOLO sits within 6 M of 32.15 M; the closest is `yolov8m` (25.886
 - Smoke (CPU sync, 10 images, warmup 2, 5 iterations): ONNX Runtime CPU AP 0.4739 (`outputs/D5-smoke-yolov8m-ort-cpu`), OpenVINO CPU AP 0.4739 (`outputs/D5-smoke-yolov8m-ov-cpu`); `params_m` 25.88608. Smoke numbers, not publishable.
 - Accuracy sanity (50 images, `--skip-timing`, OpenVINO CPU): YOLOv8m AP 0.5639 (`outputs/D5-ap50-yolov8m-ov-cpu`) vs YOLOv8n AP 0.4478 on the same images (`outputs/D5-ap50-yolov8n-ov-cpu`).
 - Row count formula: planned rows = models x (5 sync + 5 async x 4 concurrencies) = 5 x 25 = 125 for `detection_v1` (was 4 x 25 = 100).
+
+## Pod run (task P1): `scripts/runpod_run.sh`
+
+One script, run in the pod terminal from a fresh clone (`bash scripts/runpod_run.sh`). It relaunches itself in tmux (session `edgecv`), logs to `.pod_state/run.log`, and keeps a marker file per stage in `.pod_state/`, so a re-run resumes (`FORCE=1` redoes everything; stages can be named: `bash scripts/runpod_run.sh smoke cost`). Paths (`REPO`, `DATA`, `MODELS`, `OUT`) are variables at the top.
+
+Stages:
+
+1. **install**: `pip install -e ".[gpu,vision,tensorrt,export,sam,depth,gdino,int8]" openvino`, with the pod's torch pinned by a constraints file. The `esam` extra is skipped on purpose: it only serves the laptop-side EfficientViT-SAM export and pulls the CPU `onnxruntime` wheel. The script removes any CPU `onnxruntime`, then asserts that an ONNX Runtime session really loads `CUDAExecutionProvider` and that `tensorrt` imports; on failure it reinstalls `onnxruntime-gpu` pinned below 1.27 (CUDA 12 wheels).
+2. **data**: `prepare-data` for COCO val2017 and NYU (`--download --strict`).
+3. **models**: Ultralytics exports for the five detection models, one call per format so a failure costs one cell (`onnx openvino openvino_int8 tensorrt tensorrt_fp16 tensorrt_int8`). The E-model ONNX files come from the laptop:
+
+   ```bash
+   # laptop, repository root
+   tar -C models --exclude=openvino --exclude='*.engine' -cf models-e.tar \
+       artifacts/mobilesam artifacts/efficientvit-sam-l0 artifacts/depth-anything-v2-small artifacts/grounding-dino-tiny
+   runpodctl send models-e.tar      # prints a code
+   # pod: paste the code when the script asks (or run `runpodctl receive <code>` in the repo yourself)
+   ```
+
+   Then the script builds the OpenVINO IRs (`scripts/export/openvino_ir.py` for Grounding DINO, `depth_anything_openvino.py` for Depth Anything; the SAM models read ONNX directly), builds TensorRT FP16 engines with `edgecvbench build-engine --config ... --model ...` (names `encoder-fp16.engine` / `decoder-fp16.engine`, `depth-anything-v2-small-fp16.engine`, `grounding-dino-tiny-fp16.engine`; the SAM decoder's dynamic `num_points` profile is `tensorrt_shapes` in `configs/segmentation_v1.yaml`), and runs `scripts/count_params.py`.
+4. **smoke**: every row of every config on 10 images with 2 warmup and 5 measured iterations. Failures are listed, not fatal.
+5. **cost**: per config, model and device, a 100-image accuracy probe, plus one real GPU timing row per config; the projection is printed and the script waits for `continue`. A row whose projected full accuracy pass exceeds 20 minutes switches to the **first 500 ids**, and that label is part of its output directory name (`...-first-500-ids`) and of `.pod_state/accuracy_plan.tsv`. Say "first 500 images" wherever such a row is reported.
+6. **full**: accuracy pass (`--skip-timing`, saves per-image predictions) for GPU and CPU rows, then GPU timing (`--skip-accuracy --repeats 3`, 20 warmup / 200 measured; sync, async 4, async 8). CPU rows are accuracy-only on the pod; CPU timing runs on the laptop (R2, sync and async 4). Async rows at concurrency 1 and 2 stay in the matrix but are not run under the speed policy.
+7. **package**: tars `outputs/` into `pod-results.tar.gz` and prints `runpodctl send`.
+
+Dry-run row counts (laptop, no GPU): `detection_v1` 175 (170 planned; the 5 skips are YOLOv8m `openvino_int8`, whose artifact is not built), `segmentation_v1` 8 (all planned, EfficientViT-SAM-L0 now declares `tensorrt_fp16`), `depth_v1` 12, `open_vocab_v1` 75 (70 planned; the 5 skips are Grounding DINO FP32 `tensorrt`, which is not built, only FP16).
+
+Known pod-side unknowns: TensorRT handling of the MobileSAM decoder's data-dependent `masks` output shape (the adapter rejects unresolved output shapes, so those rows may fail), and Grounding DINO and Depth Anything under TensorRT, which were never run.

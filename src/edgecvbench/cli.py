@@ -9,6 +9,7 @@ from typing import Any
 from .benchmark import BenchmarkError, BenchmarkSelection, run_benchmark
 from .config import ConfigError, load_config, summarize_config
 from .data import DatasetError, prepare_dataset
+from .engine_builder import PRECISIONS, build_engine, plan_config_engines
 from .metadata import collect_system_metadata
 from .models import EXPORT_FORMATS, ModelError, prepare_models
 from .paths import next_run_dir
@@ -84,6 +85,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="Fail if weights or configured export artifacts are missing.",
     )
     prepare_models.set_defaults(func=cmd_prepare_models)
+
+    engine = subparsers.add_parser("build-engine", help="Build a TensorRT engine from ONNX (TensorRT Python API).")
+    engine.add_argument("--onnx", help="ONNX file to convert (with --output).")
+    engine.add_argument("--output", help="Engine file to write (with --onnx).")
+    engine.add_argument("--config", help="Config naming the models (with --model and --models-dir).")
+    engine.add_argument("--models-dir", help="Model cache directory (config mode).")
+    engine.add_argument("--model", action="append", help="Config model id to build engines for. Repeatable.")
+    engine.add_argument("--precision", choices=PRECISIONS, default="fp16")
+    engine.add_argument("--workspace-gb", type=float, default=4.0, help="Builder workspace memory pool limit.")
+    engine.add_argument(
+        "--shape",
+        action="append",
+        default=[],
+        metavar="NAME=MIN,OPT,MAX",
+        help="Optimisation profile for a dynamic input, shapes as AxBxC, e.g. point_coords=1x1x2,1x2x2,1x4x2.",
+    )
+    engine.add_argument("--calibration-dir", help="INT8 only: directory of .npz files, one array per input name.")
+    engine.add_argument("--force", action="store_true", help="Rebuild engines that already exist.")
+    engine.set_defaults(func=cmd_build_engine)
 
     benchmark = subparsers.add_parser("benchmark", help="Run or dry-run a benchmark matrix.")
     benchmark.add_argument("--config", required=True, help="Path to benchmark YAML config.")
@@ -272,6 +292,34 @@ def cmd_prepare_models(args: argparse.Namespace) -> int:
         for item in manifest["missing"]:
             print(f"- {item}")
     print(f"Wrote model manifest: {models_dir / 'model_manifest.json'}")
+    return 0
+
+
+def cmd_build_engine(args: argparse.Namespace) -> int:
+    if bool(args.onnx) == bool(args.config):
+        raise ModelError("Use either --onnx/--output or --config/--models-dir/--model.")
+    if args.onnx:
+        if not args.output:
+            raise ModelError("--onnx needs --output.")
+        jobs = [{"onnx": args.onnx, "output": Path(args.output), "shapes": args.shape}]
+    else:
+        if not (args.models_dir and args.model):
+            raise ModelError("--config needs --models-dir and at least one --model.")
+        jobs = plan_config_engines(load_config(args.config), args.models_dir, args.model, args.precision)
+        for job in jobs:
+            job["shapes"] = [*job["shapes"], *args.shape]
+    for job in jobs:
+        if job["output"].exists() and not args.force:
+            print(f"Engine exists, skipping: {job['output']}")
+            continue
+        build_engine(
+            job["onnx"],
+            job["output"],
+            precision=args.precision,
+            workspace_gb=args.workspace_gb,
+            shapes=job["shapes"],
+            calibration_dir=args.calibration_dir,
+        )
     return 0
 
 

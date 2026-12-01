@@ -44,6 +44,11 @@ models:
         onnx: decoder.onnx
         openvino: decoder.onnx
         tensorrt_fp16: decoder-fp16.engine
+        # `build-engine` optimisation profile for the dynamic prompt length (a box is 2 points); `masks`
+        # has a data-dependent output shape (orig_im_size), see docs/status.md "Pod run".
+        tensorrt_shapes:
+          point_coords: 1x1x2,1x2x2,1x4x2
+          point_labels: 1x1,1x2,1x4
     preprocess:
       pixel_mean: [123.675, 116.28, 103.53]
       pixel_std: [58.395, 57.12, 57.375]
@@ -58,13 +63,22 @@ models:
     exports:
       - onnx
       - openvino
+      - tensorrt_fp16
     stages:
       encoder:
         onnx: encoder.onnx
         openvino: encoder.onnx
+        tensorrt_fp16: encoder-fp16.engine
+        tensorrt_shapes:
+          input_image: 1x3x512x512,1x3x512x512,1x3x512x512
       decoder:
         onnx: decoder.onnx
         openvino: decoder.onnx
+        tensorrt_fp16: decoder-fp16.engine
+        tensorrt_shapes:
+          image_embeddings: 1x256x64x64,1x256x64x64,1x256x64x64
+          point_coords: 1x1x2,1x2x2,1x4x2
+          point_labels: 1x1,1x2,1x4
     preprocess:
       pixel_mean: [123.675, 116.28, 103.53]
       pixel_std: [58.395, 57.12, 57.375]

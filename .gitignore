@@ -226,3 +226,7 @@ outputs/*
 !outputs/.gitkeep
 
 story.md
+# RunPod session state and transfer archives
+.pod_state/
+models-e.tar
+pod-results.tar.gz
