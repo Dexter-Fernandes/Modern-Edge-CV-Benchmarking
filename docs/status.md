@@ -220,3 +220,12 @@ Benchmark milestones:
 - Config `task` (default `detection`) selects an entry in `src/edgecvbench/tasks/`; new tasks register there.
 - Rows record `evaluation_confidence_threshold`, `deployment_confidence_threshold`, `accuracy_pass`, `timing_pass`. Multi-stage models add `<stage>_mean_ms` columns.
 - Earlier full-run AP numbers used the 0.25 threshold for scoring and are not comparable to results from this pass split.
+
+## Grounding DINO Tiny export (task E4a)
+
+- Model: `IDEA-Research/grounding-dino-tiny` (Hugging Face `transformers`), licence Apache-2.0.
+- Script: `scripts/export/grounding_dino.py` (extra: `pip install .[gdino]`). Artifacts in `models/artifacts/grounding-dino-tiny/`: ONNX file, `prompt.json`, `parity_report.json`.
+- Export works with standard tooling: legacy `torch.onnx.export` (opset 17), fixed 800x800 input (square resize, no padding mask). One fix was needed: the tracer records the encoder reference-point grid as float64, which ONNX Runtime's `GridSample` rejects, so the script casts the grid to the input dtype.
+- Text handling: the text side (BERT, projection, phrase attention masks, position ids) is precomputed once for the fixed prompt and baked into the graph as constants. The graph takes only `pixel_values`; timing therefore EXCLUDES text encoding (a one-off cost).
+- Prompt: the 80 COCO names joined as `name.` phrases tokenise to 195 tokens, under the 256 limit, so one chunk suffices. `src/edgecvbench/gdino_prompt.py` holds a greedy `chunk_names` / `merge_chunk_detections` for prompts that overflow (one graph per chunk, merge detections, then NMS).
+- Parity caveat: the 900 decoder queries come from a top-k over near-tied encoder proposals, so index-wise ONNX vs PyTorch differences are large even when the detections agree. On 20 val2017 images (800x800, ORT CPU vs PyTorch CPU): index-wise max abs difference is 4.18 for logits and 0.885 for boxes; matching each PyTorch query scoring above 0.2 (364 queries) to its nearest ONNX query gives max abs box difference 4.4e-4 and max abs score difference 3.1e-3. Details are in `parity_report.json`.

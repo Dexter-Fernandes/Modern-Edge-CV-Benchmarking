@@ -43,6 +43,12 @@ depth = [
   "transformers>=4.45.0",
   "onnx>=1.16.0"
 ]
+gdino = [
+  "transformers>=4.45.0",
+  "onnx>=1.16.0",
+  "onnxscript>=0.1.0",
+  "pillow>=10.0.0"
+]
 progress = [
   "rich>=13.7.0",
   "tqdm>=4.66.0"
