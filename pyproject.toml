@@ -36,6 +36,13 @@ vision = [
 export = [
   "ultralytics>=8.3.0"
 ]
+depth = [
+  "h5py>=3.8.0",
+  "scipy>=1.10.0",
+  "torch>=2.1.0",
+  "transformers>=4.45.0",
+  "onnx>=1.16.0"
+]
 progress = [
   "rich>=13.7.0",
   "tqdm>=4.66.0"
