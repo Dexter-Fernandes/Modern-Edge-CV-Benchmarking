@@ -29,7 +29,7 @@ def register_task(task: Task) -> None:
 
 def get_task(name: str) -> Task:
     if name not in _TASKS:
-        from . import detection  # noqa: F401  (registers the built-in task)
+        from . import detection, open_vocab_detection  # noqa: F401  (register the built-in tasks)
 
     if name not in _TASKS:
         raise ValueError(f"Unknown task: {name}. Registered tasks: {', '.join(sorted(_TASKS))}")

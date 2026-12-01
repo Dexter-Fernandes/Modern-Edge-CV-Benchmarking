@@ -1,0 +1,120 @@
+task: open_vocab_detection
+
+project:
+  id: open_vocab_v1
+  name: Open-Vocabulary Detection V1
+  task: open_vocab_detection
+
+dataset:
+  id: coco2017
+  split: val2017
+  image_root: coco/val2017
+  annotation_file: coco/annotations/instances_val2017.json
+  metrics:
+    - AP
+    - AP50
+    - AP75
+    - APs
+    - APm
+    - APl
+
+models:
+  - id: yolov8n
+    display_name: YOLOv8n
+    family: yolo
+    source: ultralytics
+    weights: yolov8n.pt
+    exports:
+      - onnx
+      - openvino
+      - tensorrt
+      - tensorrt_fp16
+  - id: yolo26n
+    display_name: YOLO26n
+    family: yolo
+    head: end2end
+    source: ultralytics
+    weights: yolo26n.pt
+    exports:
+      - onnx
+      - openvino
+      - tensorrt
+      - tensorrt_fp16
+  - id: grounding-dino-tiny
+    display_name: Grounding DINO Tiny
+    family: grounding_dino
+    source: huggingface
+    weights: IDEA-Research/grounding-dino-tiny
+    # Fixed 80-name COCO prompt; text encoding is precomputed in the graph and is NOT timed (E4a).
+    exports:
+      - onnx
+      - openvino
+    artifact_files:
+      onnx: grounding_dino_tiny_800.onnx
+    row_extra:
+      timing_excludes: text_encoding
+      prompt: fixed 80-class COCO prompt (195 tokens)
+
+runtimes:
+  - id: openvino
+    display_name: OpenVINO
+    artifact: openvino
+    devices:
+      - cpu
+    modes:
+      - sync
+      - async
+  - id: onnxruntime
+    display_name: ONNX Runtime
+    artifact: onnx
+    devices:
+      - cpu
+      - cuda
+    modes:
+      - sync
+      - async
+  - id: tensorrt
+    display_name: TensorRT
+    artifact: tensorrt
+    devices:
+      - cuda
+    modes:
+      - sync
+      - async
+  - id: tensorrt_fp16
+    display_name: TensorRT FP16
+    artifact: tensorrt_fp16
+    devices:
+      - cuda
+    modes:
+      - sync
+      - async
+
+execution:
+  image_size: 640
+  batch_size: 1
+  async_concurrency:
+    - 1
+    - 2
+    - 4
+    - 8
+  warmup_iterations: 20
+  measurement_iterations: 100
+
+# Deployment threshold: used by the timed pass only.
+postprocess:
+  confidence_threshold: 0.25
+  iou_threshold: 0.7
+  max_detections: 300
+
+# Untimed accuracy pass; COCO mAP uses a very low threshold.
+evaluation:
+  confidence_threshold: 0.001
+  max_detections: 300
+
+outputs:
+  result_files:
+    - results.json
+    - results.csv
+    - report.md
+    - system.json

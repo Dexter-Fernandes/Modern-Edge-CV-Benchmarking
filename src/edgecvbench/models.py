@@ -94,6 +94,8 @@ def expected_weight_path(models_dir: str | Path, model: dict[str, Any]) -> Path:
 
 def expected_artifact_path(models_dir: str | Path, model: dict[str, Any], export_format: str) -> Path:
     model_dir = Path(models_dir) / "artifacts" / model["id"]
+    if export_format in model.get("artifact_files", {}):
+        return model_dir / model["artifact_files"][export_format]
     if export_format == "openvino":
         return model_dir / "openvino"
     if export_format == "onnx":
