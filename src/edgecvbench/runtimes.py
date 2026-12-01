@@ -14,6 +14,18 @@ class RuntimeAdapterError(ValueError):
 _UNSET = object()
 
 
+def _as_named_inputs(input_names: list[str], inputs: Any) -> tuple[dict[str, Any], bool]:
+    """Return (named inputs, was_dict). A bare array feeds the single/first input."""
+    if isinstance(inputs, dict):
+        return inputs, True
+    return {input_names[0]: inputs}, False
+
+
+def _named_outputs(output_names: list[str], outputs: list[Any], as_dict: bool) -> Any:
+    """Dict-in gives dict-out keyed by output name; array-in keeps the legacy list."""
+    return dict(zip(output_names, outputs)) if as_dict else outputs
+
+
 class OnnxRuntimeCpuAdapter:
     def __init__(self, model_path: str | Path) -> None:
         try:
@@ -29,10 +41,13 @@ class OnnxRuntimeCpuAdapter:
             raise RuntimeAdapterError(f"Missing ONNX model artifact: {self.model_path}")
 
         self.session = ort.InferenceSession(str(self.model_path), providers=["CPUExecutionProvider"])
-        self.input_name = self.session.get_inputs()[0].name
+        self.input_names = [i.name for i in self.session.get_inputs()]
+        self.output_names = [o.name for o in self.session.get_outputs()]
+        self.input_name = self.input_names[0]
 
-    def infer(self, input_tensor: Any) -> list[Any]:
-        return self.session.run(None, {self.input_name: input_tensor})
+    def infer(self, inputs: Any) -> Any:
+        feed, as_dict = _as_named_inputs(self.input_names, inputs)
+        return _named_outputs(self.output_names, self.session.run(None, feed), as_dict)
 
 
 class OnnxRuntimeCudaAdapter:
@@ -68,12 +83,16 @@ class OnnxRuntimeCudaAdapter:
                 "ONNX Runtime session did not activate CUDAExecutionProvider. "
                 f"Active providers: {', '.join(self.session.get_providers()) or 'none'}."
             )
-        self.input_name = self.session.get_inputs()[0].name
+        self.input_names = [i.name for i in self.session.get_inputs()]
+        self.output_names = [o.name for o in self.session.get_outputs()]
+        self.input_name = self.input_names[0]
         self._lock = Lock()
 
-    def infer(self, input_tensor: Any) -> list[Any]:
+    def infer(self, inputs: Any) -> Any:
+        feed, as_dict = _as_named_inputs(self.input_names, inputs)
         with self._lock:
-            return self.session.run(None, {self.input_name: input_tensor})
+            outputs = self.session.run(None, feed)
+        return _named_outputs(self.output_names, outputs, as_dict)
 
 
 def onnxruntime_cuda_unavailable_reason(ort: Any | None = None) -> str | None:
@@ -153,20 +172,22 @@ class TensorRTCudaAdapter:
             )
 
         self._io = _TensorRTIO(self.engine, trt)
-        if len(self._io.input_names) != 1:
-            raise RuntimeAdapterError(
-                f"Expected one TensorRT input tensor, found {len(self._io.input_names)}."
-            )
+        if not self._io.input_names:
+            raise RuntimeAdapterError("TensorRT engine does not expose input tensors.")
         if not self._io.output_names:
             raise RuntimeAdapterError("TensorRT engine does not expose output tensors.")
 
-    def infer(self, input_tensor: Any) -> list[Any]:
-        input_array = self._np.ascontiguousarray(input_tensor)
+    def infer(self, inputs: Any) -> Any:
+        named, as_dict = _as_named_inputs(self._io.input_names, inputs)
+        arrays = {name: self._np.ascontiguousarray(array) for name, array in named.items()}
+        missing = set(self._io.input_names) - set(arrays)
+        if missing:
+            raise RuntimeAdapterError(f"Missing TensorRT input tensors: {sorted(missing)}")
         resource = getattr(self._thread_state, "resource", None)
         if resource is None:
             resource = _TensorRTExecutionResource(self.engine, self._io, self._trt, self._cuda, self._np)
             self._thread_state.resource = resource
-        return resource.infer(input_array)
+        return _named_outputs(self._io.output_names, resource.infer(arrays), as_dict)
 
 
 class _TensorRTIO:
@@ -218,16 +239,16 @@ class _TensorRTExecutionResource:
         self.device_buffers: dict[str, Any] = {}
         self.buffer_bytes: dict[str, int] = {}
 
-    def infer(self, input_array: Any) -> list[Any]:
-        input_name = self.io.input_name
-        self._set_input_shape(input_name, tuple(input_array.shape))
+    def infer(self, input_arrays: dict[str, Any]) -> list[Any]:
+        for input_name in self.io.input_names:
+            self._set_input_shape(input_name, tuple(input_arrays[input_name].shape))
         shapes = {name: self._shape(name) for name in self.io.names}
 
         host_outputs = []
         for name in self.io.names:
             dtype = self.io.dtype_by_name[name]
-            if name == input_name:
-                host_array = input_array.astype(dtype, copy=False)
+            if name in input_arrays:
+                host_array = input_arrays[name].astype(dtype, copy=False)
                 self._ensure_device_buffer(name, int(host_array.nbytes))
                 _cuda_call(
                     self.cuda,
@@ -395,7 +416,7 @@ def _cuda_error_code(error: Any) -> int:
 
 
 class OpenVINOCPUAdapter:
-    def __init__(self, model_path: str | Path) -> None:
+    def __init__(self, model_path: str | Path, inference_precision_hint: str = "f32") -> None:
         try:
             import openvino as ov
         except ImportError as exc:
@@ -407,32 +428,54 @@ class OpenVINOCPUAdapter:
         self.model_path = Path(model_path)
         xml_path = _openvino_xml_path(self.model_path)
 
+        # Pin precision: on BF16-capable CPUs OpenVINO otherwise silently runs BF16.
+        self.inference_precision_hint = inference_precision_hint
         core = ov.Core()
-        self.compiled_model = core.compile_model(str(xml_path), "CPU")
-        self.input_port = self.compiled_model.input(0)
+        self.compiled_model = core.compile_model(
+            str(xml_path), "CPU", {"INFERENCE_PRECISION_HINT": inference_precision_hint}
+        )
+        self.input_ports = list(self.compiled_model.inputs)
+        self.input_port = self.input_ports[0]
+        self.input_names = [_openvino_port_name(p, i) for i, p in enumerate(self.input_ports)]
         self.output_ports = list(self.compiled_model.outputs)
+        self.output_names = [_openvino_port_name(p, i) for i, p in enumerate(self.output_ports)]
+        self._ports_by_name = dict(zip(self.input_names, self.input_ports))
         self._ov = ov
 
-    def infer(self, input_tensor: Any) -> list[Any]:
-        outputs = self.compiled_model({self.input_port: input_tensor})
-        return [outputs[port] for port in self.output_ports]
+    def _feed(self, inputs: Any) -> tuple[dict[Any, Any], bool]:
+        named, as_dict = _as_named_inputs(self.input_names, inputs)
+        return {self._ports_by_name[name]: array for name, array in named.items()}, as_dict
+
+    def infer(self, inputs: Any) -> Any:
+        feed, as_dict = self._feed(inputs)
+        outputs = self.compiled_model(feed)
+        return _named_outputs(self.output_names, [outputs[port] for port in self.output_ports], as_dict)
 
     def infer_async(
         self,
         requests: Iterable[tuple[Any, Any]],
         *,
         jobs: int,
-        callback: Callable[[Any, list[Any]], None],
+        callback: Callable[[Any, Any], None],
     ) -> None:
         queue = self._ov.AsyncInferQueue(self.compiled_model, jobs)
 
-        def handle_complete(request: Any, userdata: Any) -> None:
-            callback(userdata, _copy_openvino_outputs(request))
+        def handle_complete(request: Any, packed: Any) -> None:
+            userdata, as_dict = packed
+            callback(userdata, _named_outputs(self.output_names, _copy_openvino_outputs(request), as_dict))
 
         queue.set_callback(handle_complete)
-        for input_tensor, userdata in requests:
-            queue.start_async({self.input_port: input_tensor}, userdata=userdata)
+        for inputs, userdata in requests:
+            feed, as_dict = self._feed(inputs)
+            queue.start_async(feed, userdata=(userdata, as_dict))
         queue.wait_all()
+
+
+def _openvino_port_name(port: Any, index: int) -> str:
+    try:
+        return port.get_any_name()
+    except Exception:
+        return str(index)
 
 
 def _openvino_xml_path(model_path: Path) -> Path:
