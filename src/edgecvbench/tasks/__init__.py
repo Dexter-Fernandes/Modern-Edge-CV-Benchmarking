@@ -18,6 +18,10 @@ class Task:
     # (data_dir, predictions_path, image_ids) -> {metric column: value}
     evaluate: Callable[..., dict[str, float]]
     metric_columns: tuple[str, ...]
+    # Implemented (runtime, device, mode) rows for non-detection tasks; registered for every configured model.
+    runtime_device_modes: tuple[tuple[str, str, str], ...] = ()
+    # (adapter_factory, {stage: artifact path}) -> adapter, for multi-graph models. None = one artifact.
+    make_adapter: Callable[..., Any] | None = None
 
 
 _TASKS: dict[str, Task] = {}
@@ -27,9 +31,19 @@ def register_task(task: Task) -> None:
     _TASKS[task.name] = task
 
 
+def load_task(config: dict[str, Any]) -> Task:
+    """The config's task, with its implemented benchmark paths registered for the configured models."""
+    from ..support import register_models
+
+    task = get_task(config.get("task", "detection"))
+    if task.runtime_device_modes:
+        register_models([m["id"] for m in config["models"]], task.runtime_device_modes)
+    return task
+
+
 def get_task(name: str) -> Task:
     if name not in _TASKS:
-        from . import detection  # noqa: F401  (registers the built-in task)
+        from . import detection, promptable_segmentation  # noqa: F401  (register the built-in tasks)
 
     if name not in _TASKS:
         raise ValueError(f"Unknown task: {name}. Registered tasks: {', '.join(sorted(_TASKS))}")

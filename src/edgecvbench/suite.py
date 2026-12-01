@@ -13,11 +13,12 @@ from typing import Any, Callable, TextIO
 
 from .benchmark import BenchmarkError, BenchmarkSelection
 from .config import expand_benchmark_matrix, summarize_config
-from .models import expected_artifact_path
+from .models import artifact_paths
 from .paths import next_suite_dir, next_suite_run_dir
 from .reporting import RESULT_FIELDS, write_markdown_report, write_results_csv
 from .runtimes import onnxruntime_cuda_unavailable_reason, tensorrt_cuda_unavailable_reason
 from .support import suite_unsupported_reason
+from .tasks import load_task
 
 
 def run_benchmark_suite(
@@ -27,6 +28,7 @@ def run_benchmark_suite(
     run_benchmark_func: Callable[..., dict[str, Any]],
     collect_system_metadata_func: Callable[[], dict[str, Any]],
 ) -> Path:
+    load_task(config)
     suite_dir = Path(args.output_dir) if args.output_dir else next_suite_dir(Path(args.outputs_root))
     suite_dir.mkdir(parents=True, exist_ok=True)
     outputs_root = Path(args.outputs_root)
@@ -728,8 +730,10 @@ def suite_preflight_row(
     ):
         return None
 
-    artifact_path = expected_artifact_path(args.models_dir, model, row["artifact"])
-    if not artifact_path.exists():
+    artifact_path = next(
+        (p for p in artifact_paths(args.models_dir, model, row["artifact"]).values() if not p.exists()), None
+    )
+    if artifact_path is not None:
         return skipped_suite_row(
             row,
             f"missing artifact: {artifact_path}; run prepare-models --model {row['model']} --export {row['artifact']}",

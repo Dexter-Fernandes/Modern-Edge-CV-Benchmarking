@@ -9,17 +9,23 @@ IMAGES = 20
 BOXES_PER_IMAGE = 3
 
 
-def select_prompts(
-    annotations: list[dict], n_images: int = IMAGES, per_image: int = BOXES_PER_IMAGE
-) -> list[tuple[int, list[dict]]]:
-    """Deterministic selection: ascending image ids that have a qualifying annotation;
-    per image, the first `per_image` annotations by ascending annotation id.
-    Qualifying = iscrowd == 0 and COCO bbox [x, y, w, h] with w, h >= MIN_BOX_SIDE."""
+def qualifying_by_image(annotations: list[dict]) -> dict[int, list[dict]]:
+    """Qualifying = iscrowd == 0 and COCO bbox [x, y, w, h] with w, h >= MIN_BOX_SIDE.
+    Per image, annotations are in ascending annotation id."""
     by_image: dict[int, list[dict]] = {}
     for ann in sorted(annotations, key=lambda a: a["id"]):
         _, _, w, h = ann["bbox"]
         if ann.get("iscrowd", 0) == 0 and w >= MIN_BOX_SIDE and h >= MIN_BOX_SIDE:
             by_image.setdefault(ann["image_id"], []).append(ann)
+    return by_image
+
+
+def select_prompts(
+    annotations: list[dict], n_images: int = IMAGES, per_image: int = BOXES_PER_IMAGE
+) -> list[tuple[int, list[dict]]]:
+    """Deterministic selection: ascending image ids that have a qualifying annotation;
+    per image, the first `per_image` qualifying annotations by ascending annotation id."""
+    by_image = qualifying_by_image(annotations)
     return [(i, by_image[i][:per_image]) for i in sorted(by_image)[:n_images]]
 
 

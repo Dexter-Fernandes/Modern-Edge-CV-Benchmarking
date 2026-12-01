@@ -46,18 +46,31 @@ RESULT_FIELDS = [
     "ultralytics_version",
 ]
 
-REPORT_MAX_COLUMNS = [
-    "AP",
-    "AP50",
-    "AP75",
-    "APs",
-    "APm",
-    "APl",
-    "throughput_fps",
+# (header, row key, "max" / "min" = bold the best value, None = text column)
+_ID_COLUMNS = [
+    ("Model", "model", None),
+    ("Runtime", "runtime", None),
+    ("Device", "device", None),
+    ("Mode", "mode", None),
+    ("Concurrency", "concurrency", "num"),
+    ("Status", "status", None),
 ]
-REPORT_MIN_COLUMNS = [
-    "latency_mean_ms",
-    "artifact_size_mb",
+DETECTION_REPORT_COLUMNS = _ID_COLUMNS + [
+    (h, k, "max") for h, k in [("AP", "AP"), ("AP50", "AP50"), ("AP75", "AP75"), ("APs", "APs"), ("APm", "APm"), ("APl", "APl")]
+] + [
+    ("Latency mean ms", "latency_mean_ms", "min"),
+    ("Throughput FPS", "throughput_fps", "max"),
+    ("Size MB", "artifact_size_mb", "min"),
+]
+SEGMENTATION_REPORT_COLUMNS = _ID_COLUMNS + [
+    ("mIoU", "mIoU", "max"),
+    ("mIoU small", "mIoU_small", "max"),
+    ("mIoU medium", "mIoU_medium", "max"),
+    ("mIoU large", "mIoU_large", "max"),
+    ("Encoder ms/image", "encoder_mean_ms", "min"),
+    ("Decoder ms/box", "decoder_mean_ms", "min"),
+    ("End-to-end ms/image", "e2e_mean_ms", "min"),
+    ("Size MB", "artifact_size_mb", "min"),
 ]
 
 
@@ -73,8 +86,9 @@ def write_results_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 def write_markdown_report(path: Path, results: dict[str, Any], rows: list[dict[str, Any]]) -> None:
     summary = results.get("summary", {})
     run = results.get("run", {})
-    column_maxima = report_column_extrema(rows, REPORT_MAX_COLUMNS, max)
-    column_minima = report_column_extrema(rows, REPORT_MIN_COLUMNS, min)
+    columns = SEGMENTATION_REPORT_COLUMNS if any("mIoU" in row for row in rows) else DETECTION_REPORT_COLUMNS
+    column_maxima = report_column_extrema(rows, [k for _, k, best in columns if best == "max"], max)
+    column_minima = report_column_extrema(rows, [k for _, k, best in columns if best == "min"], min)
     with path.open("w", encoding="utf-8") as handle:
         handle.write("# Edge CV Benchmark Report\n\n")
         handle.write("This report was generated from benchmark results JSON.\n\n")
@@ -89,30 +103,16 @@ def write_markdown_report(path: Path, results: dict[str, Any], rows: list[dict[s
         handle.write(f"- Skipped rows: {summary.get('skipped_rows', 'unknown')}\n")
         handle.write(f"- Failed rows: {summary.get('failed_rows', 'unknown')}\n\n")
         handle.write("## Results\n\n")
-        handle.write(
-            "| Model | Runtime | Device | Mode | Concurrency | Status | AP | AP50 | AP75 | APs | APm | APl | Latency mean ms | Throughput FPS | Size MB |\n"
-        )
-        handle.write("| --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+        handle.write("| " + " | ".join(header for header, _, _ in columns) + " |\n")
+        handle.write("| " + " | ".join("---:" if best else "---" for _, _, best in columns) + " |\n")
         for row in rows:
-            handle.write(
-                "| {model} | {runtime} | {device} | {mode} | {concurrency} | {status} | {ap} | {ap50} | {ap75} | {aps} | {apm} | {apl} | {latency} | {throughput} | {size} |\n".format(
-                    model=row.get("model", ""),
-                    runtime=row.get("runtime", ""),
-                    device=row.get("device", ""),
-                    mode=row.get("mode", ""),
-                    concurrency=row.get("concurrency", ""),
-                    status=row.get("status", ""),
-                    ap=format_report_value(row, "AP", column_maxima),
-                    ap50=format_report_value(row, "AP50", column_maxima),
-                    ap75=format_report_value(row, "AP75", column_maxima),
-                    aps=format_report_value(row, "APs", column_maxima),
-                    apm=format_report_value(row, "APm", column_maxima),
-                    apl=format_report_value(row, "APl", column_maxima),
-                    latency=format_report_value(row, "latency_mean_ms", column_minima),
-                    throughput=format_report_value(row, "throughput_fps", column_maxima),
-                    size=format_report_value(row, "artifact_size_mb", column_minima),
-                )
-            )
+            cells = [
+                format_report_value(row, key, {"max": column_maxima, "min": column_minima}.get(best, {}))
+                if best
+                else str(row.get(key, ""))
+                for _, key, best in columns
+            ]
+            handle.write("| " + " | ".join(cells) + " |\n")
 
 
 def report_column_extrema(

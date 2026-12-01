@@ -15,7 +15,7 @@ from .reporting import RESULT_FIELDS
 from .detection import load_coco_image_records
 from .evaluation import EvaluationError
 from .metadata import collect_result_versions
-from .models import artifact_size_mb, expected_artifact_path
+from .models import artifact_paths, artifact_size_mb
 from .runtimes import (
     OnnxRuntimeCpuAdapter,
     OnnxRuntimeCudaAdapter,
@@ -23,7 +23,7 @@ from .runtimes import (
     RuntimeAdapterError,
     TensorRTCudaAdapter,
 )
-from .tasks import get_task
+from .tasks import load_task
 from .support import (
     IMPLEMENTED_PATHS_MESSAGE,
     benchmark_path_from_selection,
@@ -110,6 +110,7 @@ def run_benchmark(
     if selection.mode == "sync" and selection.concurrency != 1:
         raise BenchmarkError("Sync mode requires --concurrency 1.")
 
+    load_task(config)
     path = benchmark_path_from_selection(selection)
     runtime_plan = _runtime_plan(selection)
     supported_modes = implemented_modes(selection.model, selection.runtime, selection.device)
@@ -163,16 +164,17 @@ def _run_detection(
 ) -> dict[str, Any]:
     model_config = _model_config(config, model_id)
     try:
-        task = get_task(config.get("task", "detection"))
+        task = load_task(config)
         preprocess_func, postprocess_func = task.model_functions(model_config)
+        stage_paths = artifact_paths(models_dir, model_config, runtime_plan.artifact)
     except ValueError as exc:
         raise BenchmarkError(str(exc)) from exc
-    artifact_path = expected_artifact_path(models_dir, model_config, runtime_plan.artifact)
-    if not artifact_path.exists():
-        raise BenchmarkError(
-            f"Missing {model_config['display_name']} {runtime_plan.artifact} artifact: {artifact_path}. "
-            f"Run prepare-models with --download --export {runtime_plan.artifact} first."
-        )
+    for artifact_path in stage_paths.values():
+        if not artifact_path.exists():
+            raise BenchmarkError(
+                f"Missing {model_config['display_name']} {runtime_plan.artifact} artifact: {artifact_path}. "
+                f"Run prepare-models with --download --export {runtime_plan.artifact} first."
+            )
 
     input_size = int(config["execution"]["image_size"])
     warmups = warmup_iterations if warmup_iterations is not None else int(config["execution"]["warmup_iterations"])
@@ -190,10 +192,11 @@ def _run_detection(
     evaluation_max_detections = int(evaluation_config.get("max_detections", max_detections))
 
     records = load_coco_image_records(data_dir, max_images=max_images)
+    factory = session_factory or runtime_plan.adapter_factory
     adapter = (
-        session_factory(artifact_path)
-        if session_factory
-        else runtime_plan.adapter_factory(artifact_path)
+        task.make_adapter(factory, stage_paths)
+        if task.make_adapter
+        else factory(stage_paths["model"])
     )
 
     cache_key = (model_id, runtime_plan.runtime, runtime_plan.device)
@@ -250,7 +253,7 @@ def _run_detection(
             "mode": mode,
             "concurrency": concurrency,
             "artifact": runtime_plan.artifact,
-            "artifact_size_mb": artifact_size_mb(artifact_path),
+            "artifact_size_mb": artifact_size_mb(list(stage_paths.values())),
             "status": "completed",
             "reason": "",
             "accuracy_pass": accuracy_state,
@@ -646,6 +649,8 @@ def _run_detection_request(
         inference_ms=inference_ms,
         postprocess_ms=postprocess_ms,
         total_ms=total_ms,
+        # Multi-stage adapters (see tasks/promptable_segmentation.py) report per-stage latency of the last call.
+        stage_ms=getattr(adapter, "pop_stage_ms", dict)(),
     )
 
 

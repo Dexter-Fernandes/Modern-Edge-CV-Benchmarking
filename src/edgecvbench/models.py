@@ -93,7 +93,10 @@ def expected_weight_path(models_dir: str | Path, model: dict[str, Any]) -> Path:
 
 
 def expected_artifact_path(models_dir: str | Path, model: dict[str, Any], export_format: str) -> Path:
-    model_dir = Path(models_dir) / "artifacts" / model["id"]
+    model_dir = Path(models_dir) / "artifacts" / model.get("artifact_dir", model["id"])
+    if model.get("stages"):
+        # Multi-graph model (e.g. SAM encoder + decoder): the directory holding the stage files.
+        return model_dir
     if export_format == "openvino":
         return model_dir / "openvino"
     if export_format == "onnx":
@@ -105,10 +108,25 @@ def expected_artifact_path(models_dir: str | Path, model: dict[str, Any], export
     raise ModelError(f"Unsupported export format '{export_format}'.")
 
 
-def artifact_size_mb(path: str | Path) -> float:
-    """On-disk size of an artifact file or directory (OpenVINO), in MiB."""
-    path = Path(path)
-    files = [path] if path.is_file() else [item for item in path.rglob("*") if item.is_file()]
+def artifact_paths(models_dir: str | Path, model: dict[str, Any], export_format: str) -> dict[str, Path]:
+    """Files that make up one artifact: {"model": path}, or {stage: path} for a model with `stages`
+    (config: stages: {encoder: {onnx: encoder.onnx, ...}, decoder: {...}})."""
+    if not model.get("stages"):
+        return {"model": expected_artifact_path(models_dir, model, export_format)}
+    directory = expected_artifact_path(models_dir, model, export_format)
+    try:
+        return {stage: directory / files[export_format] for stage, files in model["stages"].items()}
+    except KeyError as exc:
+        raise ModelError(f"Model {model['id']} has no '{export_format}' file for every stage.") from exc
+
+
+def artifact_size_mb(path: str | Path | list[Path]) -> float:
+    """On-disk size of an artifact file or directory (OpenVINO), or the sum over a list of
+    files (multi-graph model), in MiB."""
+    paths = [Path(item) for item in path] if isinstance(path, (list, tuple)) else [Path(path)]
+    files = [
+        f for p in paths for f in ([p] if p.is_file() else [i for i in p.rglob("*") if i.is_file()])
+    ]
     return round(sum(item.stat().st_size for item in files) / (1024 * 1024), 2)
 
 
