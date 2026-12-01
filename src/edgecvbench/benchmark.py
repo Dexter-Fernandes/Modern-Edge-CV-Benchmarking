@@ -3,7 +3,7 @@ from __future__ import annotations
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean, median
@@ -11,15 +11,9 @@ from threading import Lock
 from typing import Any, Callable
 
 from .config import summarize_config
-from .detection import (
-    load_coco_image_records,
-    postprocess_rtdetr_output,
-    postprocess_yolo_end2end_output,
-    postprocess_yolo_output,
-    preprocess_image,
-    preprocess_rtdetr_image,
-)
-from .evaluation import EvaluationError, evaluate_coco_predictions
+from .reporting import RESULT_FIELDS
+from .detection import load_coco_image_records
+from .evaluation import EvaluationError
 from .metadata import collect_result_versions
 from .models import artifact_size_mb, expected_artifact_path
 from .runtimes import (
@@ -29,6 +23,7 @@ from .runtimes import (
     RuntimeAdapterError,
     TensorRTCudaAdapter,
 )
+from .tasks import get_task
 from .support import (
     IMPLEMENTED_PATHS_MESSAGE,
     benchmark_path_from_selection,
@@ -62,6 +57,8 @@ class DetectionRequestResult:
     inference_ms: float
     postprocess_ms: float
     total_ms: float
+    # Optional per-stage latency for multi-stage models, e.g. {"encoder_ms": 1.0, "decoder_ms": 2.0}.
+    stage_ms: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -96,7 +93,12 @@ def run_benchmark(
     measurement_iterations: int | None = None,
     session_factory: Callable[[Path], Any] | None = None,
     progress_callback: ProgressCallback | None = None,
+    skip_accuracy: bool = False,
+    skip_timing: bool = False,
+    accuracy_cache: dict[tuple[str, str, str], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    if skip_accuracy and skip_timing:
+        raise BenchmarkError("--skip-accuracy and --skip-timing cannot both be set.")
     if max_images < 1:
         raise BenchmarkError("--max-images must be at least 1.")
     if warmup_iterations is not None and warmup_iterations < 0:
@@ -132,6 +134,9 @@ def run_benchmark(
             measurement_iterations=measurement_iterations,
             session_factory=session_factory,
             progress_callback=progress_callback,
+            skip_accuracy=skip_accuracy,
+            skip_timing=skip_timing,
+            accuracy_cache=accuracy_cache,
         )
     except RuntimeAdapterError as exc:
         raise BenchmarkError(str(exc)) from exc
@@ -152,9 +157,16 @@ def _run_detection(
     measurement_iterations: int | None,
     session_factory: Callable[[Path], Any] | None,
     progress_callback: ProgressCallback | None,
+    skip_accuracy: bool = False,
+    skip_timing: bool = False,
+    accuracy_cache: dict[tuple[str, str, str], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     model_config = _model_config(config, model_id)
-    preprocess_func, postprocess_func = _model_family_functions(model_config)
+    try:
+        task = get_task(config.get("task", "detection"))
+        preprocess_func, postprocess_func = task.model_functions(model_config)
+    except ValueError as exc:
+        raise BenchmarkError(str(exc)) from exc
     artifact_path = expected_artifact_path(models_dir, model_config, runtime_plan.artifact)
     if not artifact_path.exists():
         raise BenchmarkError(
@@ -173,6 +185,9 @@ def _run_detection(
     confidence_threshold = float(postprocess_config.get("confidence_threshold", 0.25))
     iou_threshold = float(postprocess_config.get("iou_threshold", 0.7))
     max_detections = int(postprocess_config.get("max_detections", 300))
+    evaluation_config = config.get("evaluation", {})
+    evaluation_confidence_threshold = float(evaluation_config.get("confidence_threshold", 0.001))
+    evaluation_max_detections = int(evaluation_config.get("max_detections", max_detections))
 
     records = load_coco_image_records(data_dir, max_images=max_images)
     adapter = (
@@ -181,109 +196,78 @@ def _run_detection(
         else runtime_plan.adapter_factory(artifact_path)
     )
 
-    for index in range(warmups):
-        tensor, _ = preprocess_func(records[index % len(records)].path, input_size)
-        adapter.infer(tensor)
+    cache_key = (model_id, runtime_plan.runtime, runtime_plan.device)
+    accuracy_state = "skipped"
+    accuracy: dict[str, Any] = {}
+    if not skip_accuracy:
+        if accuracy_cache is not None and cache_key in accuracy_cache:
+            accuracy = accuracy_cache[cache_key]
+            accuracy_state = "reused"
+        else:
+            accuracy = _run_accuracy_pass(
+                task,
+                records,
+                adapter=adapter,
+                data_dir=data_dir,
+                output_dir=output_dir,
+                input_size=input_size,
+                preprocess_func=preprocess_func,
+                postprocess_func=postprocess_func,
+                confidence_threshold=evaluation_confidence_threshold,
+                iou_threshold=iou_threshold,
+                max_detections=evaluation_max_detections,
+            )
+            accuracy_state = "run"
+            if accuracy_cache is not None:
+                accuracy_cache[cache_key] = accuracy
 
-    if mode == "sync":
-        request_results, wall_time_ms = _run_sync_measurements(
+    timing: dict[str, Any] = {}
+    if not skip_timing:
+        timing = _run_timing_pass(
             records,
             adapter=adapter,
-            input_size=input_size,
-            preprocess_func=preprocess_func,
-            postprocess_func=postprocess_func,
-            measurements=measurements,
-            confidence_threshold=confidence_threshold,
-            iou_threshold=iou_threshold,
-            max_detections=max_detections,
-            progress_callback=progress_callback,
-        )
-    elif runtime_plan.async_strategy == "native":
-        request_results, wall_time_ms = _run_native_async_measurements(
-            records,
-            adapter=adapter,
-            input_size=input_size,
-            preprocess_func=preprocess_func,
-            postprocess_func=postprocess_func,
-            measurements=measurements,
+            mode=mode,
+            runtime_plan=runtime_plan,
             concurrency=concurrency,
-            confidence_threshold=confidence_threshold,
-            iou_threshold=iou_threshold,
-            max_detections=max_detections,
-            progress_callback=progress_callback,
-        )
-    else:
-        request_results, wall_time_ms = _run_async_measurements(
-            records,
-            adapter=adapter,
             input_size=input_size,
+            warmups=warmups,
+            measurements=measurements,
             preprocess_func=preprocess_func,
             postprocess_func=postprocess_func,
-            measurements=measurements,
-            concurrency=concurrency,
             confidence_threshold=confidence_threshold,
             iou_threshold=iou_threshold,
             max_detections=max_detections,
             progress_callback=progress_callback,
         )
 
-    preprocess_times = [result.preprocess_ms for result in request_results]
-    inference_times = [result.inference_ms for result in request_results]
-    postprocess_times = [result.postprocess_ms for result in request_results]
-    total_times = [result.total_ms for result in request_results]
-
-    evaluation_results = _first_result_per_image(request_results)
-    predictions = []
-    for result in evaluation_results:
-        for detection in result.detections:
-            predictions.append({"image_id": result.image_id, **detection})
-    evaluation_image_ids = [result.image_id for result in evaluation_results]
-
-    predictions_path = output_dir / "predictions.coco.json"
-    predictions_path.parent.mkdir(parents=True, exist_ok=True)
-    with predictions_path.open("w", encoding="utf-8") as handle:
-        json.dump(predictions, handle, indent=2)
-        handle.write("\n")
-
-    try:
-        metrics = evaluate_coco_predictions(
-            data_dir,
-            predictions_path,
-            image_ids=evaluation_image_ids,
+    row = {name: "" for name in RESULT_FIELDS}
+    row.update(
+        {
+            "task": task.name,
+            "model": model_id,
+            "runtime": runtime_plan.runtime,
+            "device": runtime_plan.device,
+            "mode": mode,
+            "concurrency": concurrency,
+            "artifact": runtime_plan.artifact,
+            "artifact_size_mb": artifact_size_mb(artifact_path),
+            "status": "completed",
+            "reason": "",
+            "accuracy_pass": accuracy_state,
+            "timing_pass": "skipped" if skip_timing else "run",
+            "evaluation_confidence_threshold": evaluation_confidence_threshold,
+            "deployment_confidence_threshold": confidence_threshold,
+            "images_loaded": len(records),
+        }
+    )
+    row.update(accuracy.get("metrics", {}))
+    if accuracy:
+        row.update(
+            evaluation_images=accuracy["evaluation_images"],
+            detections=accuracy["detections"],
+            predictions_file=accuracy["predictions_file"],
         )
-    except EvaluationError as exc:
-        raise BenchmarkError(str(exc)) from exc
-
-    row = {
-        "model": model_id,
-        "runtime": runtime_plan.runtime,
-        "device": runtime_plan.device,
-        "mode": mode,
-        "concurrency": concurrency,
-        "artifact": runtime_plan.artifact,
-        "artifact_size_mb": artifact_size_mb(artifact_path),
-        "status": "completed",
-        "reason": "",
-        "AP": metrics["AP"],
-        "AP50": metrics["AP50"],
-        "AP75": metrics["AP75"],
-        "APs": metrics["APs"],
-        "APm": metrics["APm"],
-        "APl": metrics["APl"],
-        "latency_mean_ms": _round(mean(total_times)),
-        "latency_median_ms": _round(median(total_times)),
-        "latency_p95_ms": _round(_percentile(total_times, 95)),
-        "latency_p99_ms": _round(_percentile(total_times, 99)),
-        "throughput_fps": _round((measurements * 1000.0) / wall_time_ms) if wall_time_ms > 0 else "",
-        "preprocess_mean_ms": _round(mean(preprocess_times)),
-        "inference_mean_ms": _round(mean(inference_times)),
-        "postprocess_mean_ms": _round(mean(postprocess_times)),
-        "images_loaded": len(records),
-        "evaluation_images": len(evaluation_image_ids),
-        "iterations": measurements,
-        "detections": len(predictions),
-        "predictions_file": str(predictions_path),
-    }
+    row.update(timing)
     row.update(collect_result_versions(runtime_plan.runtime))
 
     summary = summarize_config(config)
@@ -304,17 +288,118 @@ def _run_detection(
     }
 
 
-def _first_result_per_image(
-    request_results: list[DetectionRequestResult],
-) -> list[DetectionRequestResult]:
-    selected = []
-    seen = set()
-    for result in request_results:
-        if result.image_id in seen:
-            continue
-        selected.append(result)
-        seen.add(result.image_id)
-    return selected
+def _run_accuracy_pass(
+    task: Any,
+    records: list[Any],
+    *,
+    adapter: Any,
+    data_dir: Path,
+    output_dir: Path,
+    input_size: int,
+    preprocess_func: PreprocessFunc,
+    postprocess_func: PostprocessFunc,
+    confidence_threshold: float,
+    iou_threshold: float,
+    max_detections: int,
+) -> dict[str, Any]:
+    """Untimed pass over every loaded image at the evaluation threshold; writes predictions and scores them."""
+    predictions = []
+    for record in records:
+        tensor, info = preprocess_func(record.path, input_size)
+        detections = postprocess_func(
+            adapter.infer(tensor),
+            info,
+            confidence_threshold=confidence_threshold,
+            iou_threshold=iou_threshold,
+            max_detections=max_detections,
+        )
+        predictions.extend({"image_id": record.image_id, **detection} for detection in detections)
+
+    predictions_path = output_dir / "predictions.coco.json"
+    predictions_path.parent.mkdir(parents=True, exist_ok=True)
+    with predictions_path.open("w", encoding="utf-8") as handle:
+        json.dump(predictions, handle, indent=2)
+        handle.write("\n")
+
+    try:
+        metrics = task.evaluate(data_dir, predictions_path, [record.image_id for record in records])
+    except EvaluationError as exc:
+        raise BenchmarkError(str(exc)) from exc
+    return {
+        "metrics": {name: metrics[name] for name in task.metric_columns},
+        "evaluation_images": len(records),
+        "detections": len(predictions),
+        "predictions_file": str(predictions_path),
+    }
+
+
+def _run_timing_pass(
+    records: list[Any],
+    *,
+    adapter: Any,
+    mode: str,
+    runtime_plan: RuntimePlan,
+    concurrency: int,
+    input_size: int,
+    warmups: int,
+    measurements: int,
+    preprocess_func: PreprocessFunc,
+    postprocess_func: PostprocessFunc,
+    confidence_threshold: float,
+    iou_threshold: float,
+    max_detections: int,
+    progress_callback: ProgressCallback | None,
+) -> dict[str, Any]:
+    """Timed pass at the deployment threshold. Detections are discarded; nothing is scored."""
+    for index in range(warmups):
+        tensor, _ = preprocess_func(records[index % len(records)].path, input_size)
+        adapter.infer(tensor)
+
+    common = dict(
+        adapter=adapter,
+        input_size=input_size,
+        preprocess_func=preprocess_func,
+        postprocess_func=postprocess_func,
+        measurements=measurements,
+        confidence_threshold=confidence_threshold,
+        iou_threshold=iou_threshold,
+        max_detections=max_detections,
+        progress_callback=progress_callback,
+    )
+    if mode == "sync":
+        request_results, wall_time_ms = _run_sync_measurements(records, **common)
+    elif runtime_plan.async_strategy == "native":
+        request_results, wall_time_ms = _run_native_async_measurements(
+            records, concurrency=concurrency, **common
+        )
+    else:
+        request_results, wall_time_ms = _run_async_measurements(records, concurrency=concurrency, **common)
+
+    total_times = [result.total_ms for result in request_results]
+    timing = {
+        "latency_mean_ms": _round(mean(total_times)),
+        "latency_median_ms": _round(median(total_times)),
+        "latency_p95_ms": _round(_percentile(total_times, 95)),
+        "latency_p99_ms": _round(_percentile(total_times, 99)),
+        "throughput_fps": _round((measurements * 1000.0) / wall_time_ms) if wall_time_ms > 0 else "",
+        "preprocess_mean_ms": _round(mean(r.preprocess_ms for r in request_results)),
+        "inference_mean_ms": _round(mean(r.inference_ms for r in request_results)),
+        "postprocess_mean_ms": _round(mean(r.postprocess_ms for r in request_results)),
+        "iterations": measurements,
+    }
+    timing.update(_stage_columns(request_results))
+    return timing
+
+
+def _stage_columns(request_results: list[DetectionRequestResult]) -> dict[str, float]:
+    """Mean per stage as '<stage>_mean_ms' (stage keys look like 'encoder_ms')."""
+    names = sorted({name for result in request_results for name in result.stage_ms})
+    return {
+        f"{name.removesuffix('_ms')}_mean_ms": _round(
+            mean(result.stage_ms[name] for result in request_results if name in result.stage_ms)
+        )
+        for name in names
+    }
 
 
 def _runtime_plan(selection: BenchmarkSelection) -> RuntimePlan | None:
@@ -566,17 +651,6 @@ def _model_config(config: dict[str, Any], model_id: str) -> dict[str, Any]:
         if model["id"] == model_id:
             return model
     raise BenchmarkError(f"Unknown model in config: {model_id}")
-
-
-def _model_family_functions(model_config: dict[str, Any]) -> tuple[PreprocessFunc, PostprocessFunc]:
-    family = model_config.get("family", "yolo")
-    if family == "yolo":
-        if model_config.get("head") == "end2end":
-            return preprocess_image, postprocess_yolo_end2end_output
-        return preprocess_image, postprocess_yolo_output
-    if family == "transformer_detector":
-        return preprocess_rtdetr_image, postprocess_rtdetr_output
-    raise BenchmarkError(f"Unsupported model family for {model_config['id']}: {family}")
 
 
 def _elapsed_ms(start: float) -> float:

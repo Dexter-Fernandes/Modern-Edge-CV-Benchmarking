@@ -210,3 +210,13 @@ Benchmark milestones:
 - NVIDIA GPU benchmarking depends on host NVIDIA drivers and container GPU access.
 - TensorRT support will depend on installed TensorRT libraries and compatible CUDA/NVIDIA hardware.
 - Docker improves software reproducibility but does not make hardware performance portable.
+
+## Accuracy and timing are separate passes
+
+- Untimed accuracy pass over all loaded images at `evaluation.confidence_threshold` (0.001, max 300 detections); it writes `predictions.coco.json` and the metrics.
+- Timed pass at the deployment threshold (`postprocess.confidence_threshold`, 0.25); nothing is scored.
+- `benchmark-suite` runs accuracy once per model x runtime x device and reuses it across mode/concurrency rows (`accuracy_pass`: `run`/`reused`/`skipped`).
+- `--skip-accuracy` / `--skip-timing` on `benchmark` and `benchmark-suite`; with `--skip-timing` the suite runs one row per model x runtime x device.
+- Config `task` (default `detection`) selects an entry in `src/edgecvbench/tasks/`; new tasks register there.
+- Rows record `evaluation_confidence_threshold`, `deployment_confidence_threshold`, `accuracy_pass`, `timing_pass`. Multi-stage models add `<stage>_mean_ms` columns.
+- Earlier full-run AP numbers used the 0.25 threshold for scoring and are not comparable to results from this pass split.
