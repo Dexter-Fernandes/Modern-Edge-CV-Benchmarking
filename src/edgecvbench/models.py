@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from contextlib import contextmanager
@@ -132,6 +133,14 @@ def artifact_size_mb(path: str | Path | list[Path]) -> float:
     return round(sum(item.stat().st_size for item in files) / (1024 * 1024), 2)
 
 
+def load_params_m(models_dir: str | Path, model_id: str) -> float | None:
+    """Millions of parameters from models/params.json (written by scripts/count_params.py), else None."""
+    try:
+        return json.loads((Path(models_dir) / "params.json").read_text())[model_id]["params_m"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def _validate_model_cache(
     models: list[dict[str, Any]],
     root: Path,
@@ -173,6 +182,7 @@ def _validate_model_cache(
                     "bytes": weight_path.stat().st_size if weight_exists else 0,
                 },
                 "exports": export_entries,
+                "params_m": load_params_m(root, model["id"]),
                 "status": "ready" if not model_missing else "missing",
                 "missing": model_missing,
             }
