@@ -268,6 +268,7 @@ def _run_detection(
             predictions_file=accuracy["predictions_file"],
         )
     row.update(timing)
+    row.update(model_config.get("row_extra", {}))
     row.update(collect_result_versions(runtime_plan.runtime))
     precision_hint = getattr(adapter, "inference_precision_hint", None)
     if isinstance(precision_hint, str):
