@@ -42,8 +42,10 @@ def prepare_dataset(
     force: bool = False,
     strict: bool = False,
 ) -> dict[str, Any]:
+    if dataset == "nyuv2":
+        return _prepare_nyuv2(Path(data_dir), download=download, force=force, strict=strict)
     if dataset != COCO2017_VAL["id"]:
-        raise DatasetError(f"Unsupported dataset '{dataset}'. Supported datasets: coco2017")
+        raise DatasetError(f"Unsupported dataset '{dataset}'. Supported datasets: coco2017, nyuv2")
 
     root = Path(data_dir)
     root.mkdir(parents=True, exist_ok=True)
@@ -63,6 +65,25 @@ def prepare_dataset(
         missing = ", ".join(manifest["missing"])
         raise DatasetError(f"Dataset is not ready. Missing or incomplete: {missing}")
 
+    return manifest
+
+
+def _prepare_nyuv2(root: Path, *, download: bool, force: bool, strict: bool) -> dict[str, Any]:
+    from . import nyuv2
+
+    root.mkdir(parents=True, exist_ok=True)
+    events = []
+    if download:
+        try:
+            events = nyuv2.download_nyuv2(root, force=force)
+        except (OSError, urllib.error.URLError, ImportError, KeyError) as exc:
+            raise DatasetError(f"Failed to prepare nyuv2: {exc}") from exc
+    manifest = nyuv2.validate_nyuv2(root)
+    manifest["download"] = {"enabled": download, "force": force, "events": events}
+    if strict and manifest["status"] != "ready":
+        raise DatasetError(
+            f"Dataset is not ready. Missing or incomplete: {', '.join(manifest['missing'])}"
+        )
     return manifest
 
 

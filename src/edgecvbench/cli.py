@@ -227,7 +227,9 @@ def cmd_prepare_data(args: argparse.Namespace) -> int:
         force=args.force,
         strict=args.strict,
     )
-    _write_json(data_dir / "dataset_manifest.json", manifest)
+    name = "dataset_manifest.json" if args.dataset == "coco2017" else f"{args.dataset}_manifest.json"
+    manifest_path = data_dir / name
+    _write_json(manifest_path, manifest)
     print(f"Dataset status: {manifest['status']}")
     if manifest["missing"]:
         print("Missing or incomplete:")
@@ -235,7 +237,7 @@ def cmd_prepare_data(args: argparse.Namespace) -> int:
             print(f"- {item}")
     for warning in manifest["warnings"]:
         print(f"Warning: {warning}")
-    print(f"Wrote dataset manifest: {data_dir / 'dataset_manifest.json'}")
+    print(f"Wrote dataset manifest: {manifest_path}")
     return 0
 
 
