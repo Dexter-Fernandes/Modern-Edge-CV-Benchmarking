@@ -41,6 +41,7 @@ progress = [
   "tqdm>=4.66.0"
 ]
 dev = [
+  "onnx>=1.16.0",
   "pytest>=8.0.0",
   "ruff>=0.5.0"
 ]
