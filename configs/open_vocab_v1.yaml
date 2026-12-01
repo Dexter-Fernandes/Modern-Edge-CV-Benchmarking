@@ -49,6 +49,8 @@ models:
     exports:
       - onnx
       - openvino
+      - tensorrt_fp16
+    # Engine (build-engine on the pod): grounding-dino-tiny-fp16.engine. The FP32 `tensorrt` row stays skipped.
     artifact_files:
       onnx: grounding_dino_tiny_800.onnx
     row_extra:
